@@ -6,7 +6,7 @@ version: "v4.0-protocol"
 date-released: 2026-11-28
 url: "https://agobac-ia.es"
 repository-code: "https://github.com/sergiobuedo/the-new-genesis"
-license: MIT
+license: AGPL-3.0-only
 authors:
   - family-names: "Buedo Martínez"
     given-names: "Sergio"
