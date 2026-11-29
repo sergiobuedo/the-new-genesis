@@ -1,7 +1,7 @@
 # Research protocol and pre-registration: The New Genesis (Project Universe XXV)
 
 **Protocol version:** `v4.0-protocol` (Late Pleistocene 100,000-individual 1:1 vectorized metapopulation + Dunbar-scale 3D focal band + Gurven & Kaplan 2007 vital-rate calibration, zero artificial refugia)  
-**Principal investigator:** Dr. Sergio Buedo Martínez  
+**Principal investigator:** Dr. Sergio Buedo Martínez ([ORCID: 0000-0002-2964-1771](https://orcid.org/0000-0002-2964-1771) · [LinkedIn](https://www.linkedin.com/in/sergio-buedo-mart%C3%ADnez/))  
 **Permanent DOI (Zenodo):** https://doi.org/10.5281/zenodo.24637313 (Concept DOI: `10.5281/zenodo.24637312`)  
 **License:** GNU AGPL-3.0-only  
 **Repository and open data:** https://github.com/sergiobuedo/the-new-genesis  
