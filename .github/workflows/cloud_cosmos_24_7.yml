@@ -56,3 +56,16 @@ jobs:
           COSMOS_SPEED: "20"
           CLOUD_BURST_SECONDS: "2700"
         run: python -m backend.cloud_runner
+
+      - name: Self-chain next 24/7 cloud burst (bypasses GitHub cron throttling when COSMOS_CHAIN_PAT is set)
+        if: success()
+        env:
+          COSMOS_CHAIN_PAT: ${{ secrets.COSMOS_CHAIN_PAT }}
+        run: |
+          if [ -n "$COSMOS_CHAIN_PAT" ]; then
+            echo "Waiting 5 minutes before chaining next autonomous cloud burst..."
+            sleep 300
+            GH_TOKEN="$COSMOS_CHAIN_PAT" gh workflow run cloud_cosmos_24_7.yml --repo sergiobuedo/the-new-genesis
+          else
+            echo "COSMOS_CHAIN_PAT not configured; relying on GitHub cron schedule."
+          fi
