@@ -15,7 +15,7 @@ permissions:
 jobs:
   evolve-cosmos:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 55
     steps:
       - name: Checkout main codebase
         uses: actions/checkout@v4
@@ -54,5 +54,5 @@ jobs:
         env:
           OLLAMA_MODEL: "qwen2.5:1.5b"
           COSMOS_SPEED: "20"
-          CLOUD_BURST_SECONDS: "660"
+          CLOUD_BURST_SECONDS: "2700"
         run: python -m backend.cloud_runner
