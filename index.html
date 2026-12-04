@@ -2109,6 +2109,7 @@
 
     const distantDummy = new THREE.Object3D();
     const distantCol = new THREE.Color();
+    const distantInterpMap = new Map();
     let cachedTier1Ids = new Set();
     let lastLodRecalcMs = 0;
     let lastHeavyUiMs = 0;
@@ -4563,33 +4564,24 @@
         }
       }
 
-      // Render Tier 2 real 1:1 distant citizens (2-piece body + head, zero fake sprites)
-      distantAgentsInstanced.count = tier2Agents.length;
-      distantHeadsInstanced.count = tier2Agents.length;
+      // Sync Tier 2 real 1:1 distant citizen targets (interpolated at 60 FPS inside animate() — zero teleporting!)
+      const activeTier2Ids = new Set();
       for (let i = 0; i < tier2Agents.length; i++) {
         const ag = tier2Agents[i];
-        const sc = (ag.scale || 1.0) * WORLD_ENTITY_SCALE;
-        const gy = terrainHeight(ag.x, ag.y);
-        distantDummy.position.set(ag.x, gy + 0.25 * sc, ag.y);
-        distantDummy.rotation.set(0, ag.heading || 0, 0);
-        distantDummy.scale.set(sc, sc, sc);
-        distantDummy.updateMatrix();
-        distantAgentsInstanced.setMatrixAt(i, distantDummy.matrix);
-        distantCol.set(ag.body_color || '#38bdf8');
-        distantAgentsInstanced.setColorAt(i, distantCol);
-        // Synced head slightly above torso
-        distantDummy.position.set(ag.x, gy + 0.56 * sc, ag.y);
-        distantDummy.scale.set(sc, sc, sc);
-        distantDummy.updateMatrix();
-        distantHeadsInstanced.setMatrixAt(i, distantDummy.matrix);
-        distantCol.set(ag.accent_color || '#e2e8f0');
-        distantHeadsInstanced.setColorAt(i, distantCol);
+        activeTier2Ids.add(ag.id);
+        let st2 = distantInterpMap.get(ag.id);
+        if (!st2) {
+          st2 = { x: ag.x, z: ag.y, tx: ag.x, tz: ag.y, heading: ag.heading || 0, scale: (ag.scale || 1.0) * WORLD_ENTITY_SCALE, body: ag.body_color || '#38bdf8', head: ag.accent_color || '#e2e8f0' };
+          distantInterpMap.set(ag.id, st2);
+        } else {
+          st2.tx = ag.x;
+          st2.tz = ag.y;
+          st2.heading = ag.heading || 0;
+          st2.scale = (ag.scale || 1.0) * WORLD_ENTITY_SCALE;
+        }
       }
-      if (tier2Agents.length > 0) {
-        distantAgentsInstanced.instanceMatrix.needsUpdate = true;
-        if (distantAgentsInstanced.instanceColor) distantAgentsInstanced.instanceColor.needsUpdate = true;
-        distantHeadsInstanced.instanceMatrix.needsUpdate = true;
-        if (distantHeadsInstanced.instanceColor) distantHeadsInstanced.instanceColor.needsUpdate = true;
+      for (const id of distantInterpMap.keys()) {
+        if (!activeTier2Ids.has(id)) distantInterpMap.delete(id);
       }
 
       const animIds = new Set();
@@ -5075,6 +5067,43 @@
       const walkSpeedCloud = 0.72 + viewSpeed * 0.16;
       const strideRate = 6.8 + viewSpeed * 0.25;
 
+      // Smooth 60 FPS dt-based interpolation for all Tier 2 distant citizens (body + head)
+      const tier2Count = distantInterpMap.size;
+      distantAgentsInstanced.count = tier2Count;
+      distantHeadsInstanced.count = tier2Count;
+      if (tier2Count > 0) {
+        const alpha2 = 1.0 - Math.exp(-5.2 * dt);
+        let idx2 = 0;
+        for (const st2 of distantInterpMap.values()) {
+          const d2x = st2.tx - st2.x, d2z = st2.tz - st2.z;
+          const moving2 = (d2x * d2x + d2z * d2z) > 0.0004;
+          st2.x += d2x * alpha2;
+          st2.z += d2z * alpha2;
+          const gy2 = terrainHeight(st2.x, st2.z);
+          const bob2 = moving2 ? Math.abs(Math.sin(t * 7.5 + idx2)) * 0.028 : 0;
+          const sc2 = st2.scale;
+          distantDummy.position.set(st2.x, gy2 + 0.25 * sc2 + bob2, st2.z);
+          distantDummy.rotation.set(0, st2.heading, 0);
+          distantDummy.scale.set(sc2, sc2, sc2);
+          distantDummy.updateMatrix();
+          distantAgentsInstanced.setMatrixAt(idx2, distantDummy.matrix);
+          distantCol.set(st2.body);
+          distantAgentsInstanced.setColorAt(idx2, distantCol);
+
+          distantDummy.position.set(st2.x, gy2 + 0.56 * sc2 + bob2, st2.z);
+          distantDummy.scale.set(sc2, sc2, sc2);
+          distantDummy.updateMatrix();
+          distantHeadsInstanced.setMatrixAt(idx2, distantDummy.matrix);
+          distantCol.set(st2.head);
+          distantHeadsInstanced.setColorAt(idx2, distantCol);
+          idx2++;
+        }
+        distantAgentsInstanced.instanceMatrix.needsUpdate = true;
+        if (distantAgentsInstanced.instanceColor) distantAgentsInstanced.instanceColor.needsUpdate = true;
+        distantHeadsInstanced.instanceMatrix.needsUpdate = true;
+        if (distantHeadsInstanced.instanceColor) distantHeadsInstanced.instanceColor.needsUpdate = true;
+      }
+
       for (const rig of agentRigs.values()) {
         const ud = rig.userData;
         const target = ud.targetPos;
@@ -5123,8 +5152,9 @@
             rig.position.z += (dz / dist) * step;
             ud.targetHeading = Math.atan2(dx, dz);
           } else {
-            rig.position.x += dx * 0.11;
-            rig.position.z += dz * 0.11;
+            const smoothAlpha = 1.0 - Math.exp(-5.2 * dt);
+            rig.position.x += dx * smoothAlpha;
+            rig.position.z += dz * smoothAlpha;
           }
           const sw = Math.sin(t * strideRate + ud.phase) * 0.36;
           ud.leftLeg.rotation.x = sw;
