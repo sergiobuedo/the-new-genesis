@@ -56,18 +56,17 @@ async def simulation_loop() -> None:
     broadcast_seq = 0
     while True:
         try:
-            speed = max(1, observatory.speed_multiplier)
-            steps = min(2, max(1, speed))
-            for _ in range(steps):
-                await observatory.step_once()
+            # Smooth natural real-time cadence: 1 tick every 0.35s (~8.4s per planetary day -> ~100 days/hour 24/7,
+            # zero strobe sky flicker and zero camera jitter in closeup/follow views!)
+            await observatory.step_once()
 
             if connected_clients:
                 broadcast_seq += 1
-                # Send full ~350-500 KB metrics/chronicles snapshot every 12th frame (~4s);
-                # send lightweight ~40 KB position/animation frame on all intermediate frames!
+                # Send full metrics/chronicles snapshot every 18th frame (~6.5s);
+                # send lightweight position/animation frame on all intermediate frames!
                 payload = (
                     observatory.snapshot_for_ui()
-                    if (broadcast_seq % 12 == 1)
+                    if (broadcast_seq % 18 == 1)
                     else observatory.snapshot_fast_for_ui()
                 )
                 raw_text = json.dumps(payload, ensure_ascii=False)
@@ -81,7 +80,7 @@ async def simulation_loop() -> None:
         except Exception as exc:
             print(f"[simulation_loop] recovered from error: {exc!r}", flush=True)
 
-        await asyncio.sleep(0.22)
+        await asyncio.sleep(0.35)
 
 
 @asynccontextmanager

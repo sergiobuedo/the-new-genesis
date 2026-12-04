@@ -1423,11 +1423,10 @@
     const wrap = document.getElementById('canvas-wrap');
     const labelsLayer = document.getElementById('labels-layer');
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.shadowMap.enabled = false;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.38;
     wrap.appendChild(renderer.domElement);
@@ -2145,7 +2144,7 @@
 
     function buildContinuousTerrain(isWinter = false) {
       if (terrainMesh) { terrainMesh.geometry.dispose(); surfaceWorld.remove(terrainMesh); }
-      const geo = new THREE.PlaneGeometry(620, 620, 240, 240);
+      const geo = new THREE.PlaneGeometry(620, 620, 128, 128);
       geo.rotateX(-Math.PI / 2);
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
@@ -4275,10 +4274,15 @@
 
     function applyState(state) {
       if (state.fast && latestState && latestState.metrics) {
+        const prevById = new Map((latestState.agents || []).map(a => [a.id, a]));
+        const mergedAgents = (state.agents || []).map(a => {
+          const prev = prevById.get(a.id);
+          return prev ? { ...prev, ...a } : a;
+        });
         state = {
           ...latestState,
           world: { ...latestState.world, ...state.world },
-          agents: state.agents || latestState.agents,
+          agents: mergedAgents,
           animals: state.animals || latestState.animals,
           recent_fx: state.recent_fx || [],
           fast: true
@@ -4898,7 +4902,16 @@
     let elapsedSimTime = 0;
     const projVec = new THREE.Vector3();
     const desiredCam = new THREE.Vector3();
+    const tmpTargetVec = new THREE.Vector3();
     const topbarEl = document.getElementById('topbar-el');
+    let cachedWinW = window.innerWidth;
+    let cachedWinH = window.innerHeight;
+    let cachedTopbarH = topbarEl ? topbarEl.offsetHeight : 56;
+    window.addEventListener('resize', () => {
+      cachedWinW = window.innerWidth;
+      cachedWinH = window.innerHeight;
+      cachedTopbarH = topbarEl ? topbarEl.offsetHeight : 56;
+    });
 
     function animate() {
       requestAnimationFrame(animate);
@@ -5062,11 +5075,11 @@
 
       const labelCandidates = [];
       const cleanMode = document.body.classList.contains('clean-shot');
-      const isMobile = window.innerWidth <= 940;
+      const isMobile = cachedWinW <= 940;
       const safeLeft = cleanMode || isMobile ? 16 : 368;
-      const safeRight = cleanMode || isMobile ? window.innerWidth - 16 : window.innerWidth - 388;
-      const safeTop = cleanMode ? 16 : (topbarEl.offsetHeight + 22);
-      const safeBottom = isMobile ? window.innerHeight - 76 : window.innerHeight - 24;
+      const safeRight = cleanMode || isMobile ? cachedWinW - 16 : cachedWinW - 388;
+      const safeTop = cleanMode ? 16 : (cachedTopbarH + 22);
+      const safeBottom = isMobile ? cachedWinH - 76 : cachedWinH - 24;
 
       const walkSpeedCloud = 0.72 + viewSpeed * 0.16;
       const strideRate = 6.8 + viewSpeed * 0.25;
@@ -5347,8 +5360,10 @@
       let skipOrbitUpdate = false;
       if (selectedSubjectId && agentRigs.has(selectedSubjectId)) {
         const focus = agentRigs.get(selectedSubjectId);
+        const camAlpha = 1.0 - Math.exp(-4.0 * dt);
         if (camMode === 'auto') {
-          controls.target.lerp(new THREE.Vector3(focus.position.x, focus.position.y + 0.6, focus.position.z), 0.06);
+          tmpTargetVec.set(focus.position.x, focus.position.y + 0.6, focus.position.z);
+          controls.target.lerp(tmpTargetVec, camAlpha);
         } else if (camMode === 'closeup') {
           skipOrbitUpdate = true;
           const s = focus.scale.y || 1.0;
@@ -5361,13 +5376,14 @@
             focus.position.y + (headH + 0.16) * s,
             focus.position.z + faceDirZ * (1.85 * s + 0.35)
           );
+          tmpTargetVec.set(focus.position.x, headY, focus.position.z);
           if (snapCloseup) {
             camera.position.copy(desiredCam);
-            controls.target.set(focus.position.x, headY, focus.position.z);
+            controls.target.copy(tmpTargetVec);
             snapCloseup = false;
           } else {
-            camera.position.lerp(desiredCam, 0.16);
-            controls.target.lerp(new THREE.Vector3(focus.position.x, headY, focus.position.z), 0.22);
+            camera.position.lerp(desiredCam, camAlpha);
+            controls.target.lerp(tmpTargetVec, Math.min(1.0, camAlpha * 1.4));
           }
           camera.lookAt(controls.target);
         }
