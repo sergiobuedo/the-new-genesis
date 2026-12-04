@@ -638,7 +638,11 @@
 
     const params = new URLSearchParams(location.search);
     if (params.get('clean') === '1') document.body.classList.add('clean-shot');
-    const API_ORIGIN = params.get('api') || location.origin;
+    const API_ORIGIN = params.get('api') || (
+      (location.hostname === 'agobac-ia.es' || location.hostname === 'www.agobac-ia.es' || location.hostname.endsWith('github.io'))
+        ? 'https://api.agobac-ia.es'
+        : location.origin
+    );
 
     const SUPPORTED_LANGS = ['en', 'es', 'fr', 'pt', 'ja', 'zh'];
     const pLang = (params.get('lang') || '').toLowerCase().slice(0, 2);
@@ -4696,10 +4700,6 @@
     }
 
     function connectStream() {
-      if (location.hostname.endsWith('github.io') || (location.hostname === 'agobac-ia.es' && !params.get('api'))) {
-        startCloudPolling();
-        return;
-      }
       const wsProto = API_ORIGIN.startsWith('https') ? 'wss' : 'ws';
       const hostPart = API_ORIGIN.replace(/^https?:\/\//, '');
       try {
