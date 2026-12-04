@@ -1565,7 +1565,7 @@
       }
       const tex = new THREE.CanvasTexture(c);
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(36, 36);
+      tex.repeat.set(96, 96);
       return tex;
     }
 
@@ -1942,6 +1942,7 @@
     const grassTuftMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.9, transparent: true, opacity: 0.58 });
     const grassInstanced = new THREE.InstancedMesh(grassTuftGeo, grassTuftMat, 1200);
     grassInstanced.count = 0;
+    grassInstanced.frustumCulled = false;
     surfaceWorld.add(grassInstanced);
 
     function populateMeadowGrass() {
@@ -1982,6 +1983,7 @@
     const forestTrunksInst = new THREE.InstancedMesh(forestTrunkGeo, forestTrunkMat, MAX_FOREST_TREES);
     forestTrunksInst.castShadow = false;
     forestTrunksInst.receiveShadow = false;
+    forestTrunksInst.frustumCulled = false;
     forestTrunksInst.count = 0;
     surfaceWorld.add(forestTrunksInst);
 
@@ -1992,6 +1994,7 @@
     const forestCrownsInst = new THREE.InstancedMesh(forestCrownGeo, forestCrownMat, MAX_FOREST_TREES);
     forestCrownsInst.castShadow = false;
     forestCrownsInst.receiveShadow = false;
+    forestCrownsInst.frustumCulled = false;
     forestCrownsInst.count = 0;
     surfaceWorld.add(forestCrownsInst);
 
@@ -2001,6 +2004,7 @@
     const biomeRocksInst = new THREE.InstancedMesh(biomeRockGeo, biomeRockMat, MAX_BIOME_ROCKS);
     biomeRocksInst.castShadow = false;
     biomeRocksInst.receiveShadow = false;
+    biomeRocksInst.frustumCulled = false;
     biomeRocksInst.count = 0;
     surfaceWorld.add(biomeRocksInst);
 
