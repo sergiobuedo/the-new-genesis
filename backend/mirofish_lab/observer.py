@@ -2966,9 +2966,10 @@ class MiroFishObservatory:
             extinct_note_es = f" Selección natural: {', '.join(missing)} se extinguieron en inviernos y disputas previas, quedando {surviving_names} como linaje superviviente (Gen {self.live.max_generation})."
 
         evolved_wild_count = len(self.live.world.evolved_fauna)
-        total_wild_species = len(FAUNA_CATALOG) + evolved_wild_count
-        extinct_wild_list = list(self.live.world.extinct_fauna.keys())
-        alive_wild_species = total_wild_species - len(extinct_wild_list)
+        all_wild_keys = set(FAUNA_CATALOG.keys()) | set(self.live.world.evolved_fauna.keys())
+        total_wild_species = len(all_wild_keys)
+        extinct_wild_list = [k for k in self.live.world.extinct_fauna.keys() if k in all_wild_keys]
+        alive_wild_species = max(0, total_wild_species - len(extinct_wild_list))
         ev_note_en = f" (+{evolved_wild_count} newly evolved species!)" if evolved_wild_count else ""
         ev_note_es = f" (+{evolved_wild_count} nuevas especies evolucionadas)" if evolved_wild_count else ""
         bio_en = (
@@ -3334,4 +3335,68 @@ class MiroFishObservatory:
                 }
                 for h in self.history_series[-55:]
             ],
+        }
+
+    def snapshot_fast_for_ui(self) -> Dict[str, Any]:
+        """Lightweight ~40 KB telemetry frame for smooth 60 FPS WebSocket interpolation."""
+        w = self.live.world
+        living = self.live.living_agents
+        return {
+            "fast": True,
+            "world": {
+                "tick": w.tick_count,
+                "day": w.day,
+                "year": w.year,
+                "season": w.season_name,
+                "day_phase": round(w.day_phase, 3),
+                "is_night": w.is_night,
+                "ambient_temp": w.ambient_temperature,
+                "weather": w.weather,
+                "tidal_offset": round(w.tidal_offset, 3),
+                "lunar_illumination": round(w.lunar_illumination, 3),
+                "lunar_phase_name": w.lunar_phase_name,
+                "solar_distance_au": round(w.solar_distance_au, 3),
+            },
+            "agents": [
+                {
+                    "id": a.id,
+                    "lineage": a.lineage,
+                    "sex": a.sex,
+                    "x": round(a.x, 2),
+                    "y": round(a.y, 2),
+                    "heading": round(a.heading, 2),
+                    "scale": round(a.body_scale, 2),
+                    "body_color": a.genome.body_color,
+                    "accent_color": a.genome.accent_color,
+                    "crest": a.genome.crest_variant,
+                    "action": a.last_action,
+                    "mood": a.mood,
+                    "sleeping": a.is_sleeping,
+                    "utterance": a.last_utterance if a.utterance_ttl > 0 else "",
+                    "referent": a.last_referent if a.utterance_ttl > 0 else "",
+                    "has_cloak": a.has_cloak,
+                    "has_tool": a.has_tool,
+                    "pregnant": a.is_pregnant,
+                    "gestation_pct": round((a.gestation_days / 270.0) * 100) if a.is_pregnant else 0,
+                    "illness": a.illness,
+                    "partner_id": a.partner_id,
+                    "held_item": a.held_item,
+                    "held_color": BLIND_MATERIALS[a.held_item].color_hex if a.held_item else None,
+                }
+                for a in living
+            ],
+            "animals": [
+                {
+                    "id": an.id,
+                    "species": an.species,
+                    "x": round(an.x, 2),
+                    "y": round(an.y, 2),
+                    "tamed": bool(an.tamed_by),
+                    "scale": round(an.size_gene, 2),
+                    "color": an.coat_color,
+                }
+                for an in w.animals.values()
+                if an.alive
+            ],
+            "recent_fx": self.live.recent_fx[-6:],
         }

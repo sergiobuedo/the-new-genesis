@@ -7,6 +7,9 @@ services:
     restart: always
     volumes:
       - ollama_weights:/root/.ollama
+    environment:
+      - OLLAMA_NUM_THREADS=1
+      - OLLAMA_NUM_PARALLEL=1
     entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 5 && ollama pull qwen2.5:1.5b && wait"]
 
   universe-xxv:
@@ -18,7 +21,7 @@ services:
     environment:
       - OLLAMA_URL=http://ollama:11434
       - LLM_MODEL=qwen2.5:1.5b
-      - COSMOS_SPEED=5
+      - COSMOS_SPEED=2
     ports:
       - "8000:7860"
     volumes:

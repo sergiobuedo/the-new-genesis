@@ -1973,6 +1973,110 @@
       if (grassInstanced.instanceColor) grassInstanced.instanceColor.needsUpdate = true;
     }
 
+    // v5.2 Living Biome Forests & Granite Boulders (2,000 trees + 750 rocks across the entire landmass in 3 draw calls!)
+    const MAX_FOREST_TREES = 2000;
+    const MAX_BIOME_ROCKS = 750;
+    const forestTrunkGeo = new THREE.CylinderGeometry(0.08, 0.14, 1.05, 6);
+    forestTrunkGeo.translate(0, 0.52, 0);
+    const forestTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, bumpMap: barkBumpTex, bumpScale: 0.10, roughness: 0.92 });
+    const forestTrunksInst = new THREE.InstancedMesh(forestTrunkGeo, forestTrunkMat, MAX_FOREST_TREES);
+    forestTrunksInst.castShadow = true;
+    forestTrunksInst.receiveShadow = true;
+    forestTrunksInst.count = 0;
+    surfaceWorld.add(forestTrunksInst);
+
+    const forestCrownGeo = new THREE.DodecahedronGeometry(0.68, 1);
+    forestCrownGeo.scale(1.0, 1.25, 1.0);
+    forestCrownGeo.translate(0, 1.38, 0);
+    const forestCrownMat = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0 });
+    const forestCrownsInst = new THREE.InstancedMesh(forestCrownGeo, forestCrownMat, MAX_FOREST_TREES);
+    forestCrownsInst.castShadow = true;
+    forestCrownsInst.receiveShadow = true;
+    forestCrownsInst.count = 0;
+    surfaceWorld.add(forestCrownsInst);
+
+    const biomeRockGeo = new THREE.DodecahedronGeometry(0.45, 0);
+    biomeRockGeo.scale(1.25, 0.72, 1.05);
+    const biomeRockMat = new THREE.MeshStandardMaterial({ color: 0x788290, bumpMap: stoneBumpTex, bumpScale: 0.14, roughness: 0.92 });
+    const biomeRocksInst = new THREE.InstancedMesh(biomeRockGeo, biomeRockMat, MAX_BIOME_ROCKS);
+    biomeRocksInst.castShadow = true;
+    biomeRocksInst.receiveShadow = true;
+    biomeRocksInst.count = 0;
+    surfaceWorld.add(biomeRocksInst);
+
+    function populateBiomeForestsAndRocks(isWinter = false) {
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      let seed = 918273;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+      let tIdx = 0;
+      let rIdx = 0;
+      // Cover the entire habitable continent (-215..215) with organic groves, clearings, and rocky ridges
+      for (let attempt = 0; attempt < 9500 && tIdx < MAX_FOREST_TREES; attempt++) {
+        const x = (rnd() * 2 - 1) * 215;
+        const z = (rnd() * 2 - 1) * 215;
+        // Organic grove clustering using low-frequency wave noise so meadows & forests alternate naturally
+        const grove = Math.sin(x * 0.032 + 0.7) * Math.cos(z * 0.035 - 0.4) + Math.sin((x + z) * 0.018) * 0.5;
+        if (grove < -0.15 && rnd() > 0.18) continue;
+        const h = terrainHeight(x, z);
+        if (h < 0.34 || h > 4.4) continue;
+        // Keep small natural clearings right around enclave centers
+        if ((x + 135) * (x + 135) + (z + 115) * (z + 115) < 42) continue;
+        if ((x - 145) * (x - 145) + (z + 115) * (z + 115) < 42) continue;
+        if ((x - 12) * (x - 12) + (z - 145) * (z - 145) < 42) continue;
+        const isBoreal = z < -55 && x >= 15;
+        const isSavanna = z > 60;
+        const sc = (0.72 + rnd() * 0.95) * (isSavanna ? 0.92 : 1.08);
+        const rotY = rnd() * Math.PI * 2;
+        dummy.position.set(x, h - 0.06, z);
+        dummy.rotation.set((rnd() - 0.5) * 0.06, rotY, (rnd() - 0.5) * 0.06);
+        dummy.scale.set(sc, sc * (isBoreal ? 1.32 : (isSavanna ? 0.82 : 1.04)), sc);
+        dummy.updateMatrix();
+        forestTrunksInst.setMatrixAt(tIdx, dummy.matrix);
+        // Slightly wider canopy for temperate oaks & savanna acacias, taller for boreal pines
+        dummy.scale.set(sc * (isSavanna ? 1.45 : (isBoreal ? 0.82 : 1.15)), sc * (isBoreal ? 1.38 : (isSavanna ? 0.62 : 1.05)), sc * (isSavanna ? 1.45 : (isBoreal ? 0.82 : 1.15)));
+        dummy.updateMatrix();
+        forestCrownsInst.setMatrixAt(tIdx, dummy.matrix);
+        if (isWinter && (isBoreal || h > 2.2)) {
+          col.setHex(rnd() > 0.45 ? 0xdbeafe : 0x1e5a4f);
+        } else if (isBoreal) {
+          col.setHex(rnd() > 0.5 ? 0x115e59 : 0x14532d);
+        } else if (isSavanna) {
+          col.setHex(rnd() > 0.5 ? 0x65a30d : 0x84a942);
+        } else {
+          col.setHex(rnd() > 0.65 ? 0x15803d : (rnd() > 0.35 ? 0x228b22 : 0x3f6212));
+        }
+        forestCrownsInst.setColorAt(tIdx, col);
+        tIdx++;
+      }
+      forestTrunksInst.count = tIdx;
+      forestCrownsInst.count = tIdx;
+      forestTrunksInst.instanceMatrix.needsUpdate = true;
+      forestCrownsInst.instanceMatrix.needsUpdate = true;
+      if (forestCrownsInst.instanceColor) forestCrownsInst.instanceColor.needsUpdate = true;
+
+      for (let attempt = 0; attempt < 3200 && rIdx < MAX_BIOME_ROCKS; attempt++) {
+        const x = (rnd() * 2 - 1) * 215;
+        const z = (rnd() * 2 - 1) * 215;
+        const h = terrainHeight(x, z);
+        if (h < 0.22 || h > 6.5) continue;
+        // Prefer rocky slopes, ridges, and riverbanks
+        if (h < 1.35 && rnd() > 0.25) continue;
+        const sc = 0.55 + rnd() * 1.45;
+        dummy.position.set(x, h - 0.10, z);
+        dummy.rotation.set(rnd() * 0.5, rnd() * Math.PI * 2, rnd() * 0.5);
+        dummy.scale.set(sc * (0.8 + rnd() * 0.5), sc * (0.55 + rnd() * 0.6), sc * (0.8 + rnd() * 0.5));
+        dummy.updateMatrix();
+        biomeRocksInst.setMatrixAt(rIdx, dummy.matrix);
+        col.setHex(h > 3.2 ? 0x94a3b8 : (rnd() > 0.5 ? 0x64748b : 0x78716c));
+        biomeRocksInst.setColorAt(rIdx, col);
+        rIdx++;
+      }
+      biomeRocksInst.count = rIdx;
+      biomeRocksInst.instanceMatrix.needsUpdate = true;
+      if (biomeRocksInst.instanceColor) biomeRocksInst.instanceColor.needsUpdate = true;
+    }
+
     // Pure 1:1 Verifiable Reality: zero decorative crowd sprites — every single visible being is a real simulated individual!
     const CROWD_COUNT = 1;
     const crowdBodyGeo = new THREE.CapsuleGeometry(0.11, 0.28, 5, 8);
@@ -1982,34 +2086,44 @@
     const crowdData = [];
     const crowdDummy = new THREE.Object3D();
 
-    // v5.0-protocol Two-Tier 1:1 Citizen LOD (closest 48 = full animated humanoid.glb; 49..1,000 = 1:1 InstancedMesh)
+    // v5.2 Two-Piece 1:1 Distant Citizens (body + head InstancedMesh = 2 draw calls for 1,000 real humans!)
     const MAX_LOD_RIGS = 48;
     const MAX_DISTANT_AGENTS = 1000;
-    const distantAgentGeo = new THREE.CapsuleGeometry(0.13, 0.36, 5, 8);
+    const distantAgentGeo = new THREE.CapsuleGeometry(0.115, 0.26, 5, 8);
     const distantAgentMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.08 });
     const distantAgentsInstanced = new THREE.InstancedMesh(distantAgentGeo, distantAgentMat, MAX_DISTANT_AGENTS);
     distantAgentsInstanced.count = 0;
-    distantAgentsInstanced.castShadow = false;
+    distantAgentsInstanced.castShadow = true;
     distantAgentsInstanced.receiveShadow = true;
     distantAgentsInstanced.frustumCulled = false;
     surfaceWorld.add(distantAgentsInstanced);
+
+    const distantHeadGeo = new THREE.SphereGeometry(0.11, 7, 6);
+    const distantHeadMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.50, metalness: 0.04 });
+    const distantHeadsInstanced = new THREE.InstancedMesh(distantHeadGeo, distantHeadMat, MAX_DISTANT_AGENTS);
+    distantHeadsInstanced.count = 0;
+    distantHeadsInstanced.castShadow = false;
+    distantHeadsInstanced.receiveShadow = true;
+    distantHeadsInstanced.frustumCulled = false;
+    surfaceWorld.add(distantHeadsInstanced);
+
     const distantDummy = new THREE.Object3D();
     const distantCol = new THREE.Color();
     let cachedTier1Ids = new Set();
     let lastLodRecalcMs = 0;
     let lastHeavyUiMs = 0;
 
-    // v5.0-protocol Emergent Worn Footpaths (real high-traffic tiles with PBR stone/earth relief)
+    // v5.2 Subtle Organic Village Footpaths (soft rounded earth trails only where heavy sustained traffic exists)
     const MAX_FOOTPATHS = 256;
-    const footpathGeo = new THREE.CylinderGeometry(0.48, 0.54, 0.045, 8);
+    const footpathGeo = new THREE.CylinderGeometry(0.42, 0.56, 0.02, 12);
     const footpathMat = new THREE.MeshStandardMaterial({
-      color: 0xc29b6c,
+      color: 0xa68966,
       bumpMap: stoneBumpTex,
-      bumpScale: 0.14,
-      roughness: 0.92,
+      bumpScale: 0.08,
+      roughness: 0.96,
       metalness: 0.0,
       transparent: true,
-      opacity: 0.78
+      opacity: 0.42
     });
     const footpathInstanced = new THREE.InstancedMesh(footpathGeo, footpathMat, MAX_FOOTPATHS);
     footpathInstanced.count = 0;
@@ -2070,6 +2184,7 @@
       terrainMesh.receiveShadow = true;
       surfaceWorld.add(terrainMesh);
       populateMeadowGrass();
+    populateBiomeForestsAndRocks(false);
       populateRegionalCrowds();
     }
 
@@ -4154,9 +4269,20 @@
     }
 
     function applyState(state) {
+      if (state.fast && latestState && latestState.metrics) {
+        state = {
+          ...latestState,
+          world: { ...latestState.world, ...state.world },
+          agents: state.agents || latestState.agents,
+          animals: state.animals || latestState.animals,
+          recent_fx: state.recent_fx || [],
+          fast: true
+        };
+      }
       latestState = state;
       const w = state.world;
       const m = state.metrics;
+      if (!w || !m) return;
       const isCloudMode = Boolean(cloudPollTimer);
       const isNewServerTick = (w.tick !== lastCloudTick);
       lastCloudTick = w.tick;
@@ -4437,23 +4563,33 @@
         }
       }
 
-      // Render Tier 2 real 1:1 distant citizens (zero fake sprites — exact SQLite coordinates & lineage colors)
+      // Render Tier 2 real 1:1 distant citizens (2-piece body + head, zero fake sprites)
       distantAgentsInstanced.count = tier2Agents.length;
+      distantHeadsInstanced.count = tier2Agents.length;
       for (let i = 0; i < tier2Agents.length; i++) {
         const ag = tier2Agents[i];
         const sc = (ag.scale || 1.0) * WORLD_ENTITY_SCALE;
         const gy = terrainHeight(ag.x, ag.y);
-        distantDummy.position.set(ag.x, gy + 0.30 * sc, ag.y);
+        distantDummy.position.set(ag.x, gy + 0.25 * sc, ag.y);
         distantDummy.rotation.set(0, ag.heading || 0, 0);
         distantDummy.scale.set(sc, sc, sc);
         distantDummy.updateMatrix();
         distantAgentsInstanced.setMatrixAt(i, distantDummy.matrix);
         distantCol.set(ag.body_color || '#38bdf8');
         distantAgentsInstanced.setColorAt(i, distantCol);
+        // Synced head slightly above torso
+        distantDummy.position.set(ag.x, gy + 0.56 * sc, ag.y);
+        distantDummy.scale.set(sc, sc, sc);
+        distantDummy.updateMatrix();
+        distantHeadsInstanced.setMatrixAt(i, distantDummy.matrix);
+        distantCol.set(ag.accent_color || '#e2e8f0');
+        distantHeadsInstanced.setColorAt(i, distantCol);
       }
       if (tier2Agents.length > 0) {
         distantAgentsInstanced.instanceMatrix.needsUpdate = true;
         if (distantAgentsInstanced.instanceColor) distantAgentsInstanced.instanceColor.needsUpdate = true;
+        distantHeadsInstanced.instanceMatrix.needsUpdate = true;
+        if (distantHeadsInstanced.instanceColor) distantHeadsInstanced.instanceColor.needsUpdate = true;
       }
 
       const animIds = new Set();
@@ -4535,22 +4671,21 @@
       resInstanced.instanceMatrix.needsUpdate = true;
       if (resInstanced.instanceColor) resInstanced.instanceColor.needsUpdate = true;
 
-      // v5.0-protocol Emergent Footpaths (worn organically by citizen traffic)
-      const fpList = state.footpaths || [];
+      // v5.2 Organic Village Footpaths (only sustained high-traffic trails, smooth blend into terrain)
+      const fpList = (state.footpaths || []).filter(p => (p[2] || 0) >= 8.0);
       const fpCount = Math.min(MAX_FOOTPATHS, fpList.length);
       footpathInstanced.count = fpCount;
       for (let i = 0; i < fpCount; i++) {
         const [fx, fz, weight] = fpList[i];
         const gy = terrainHeight(fx, fz);
-        const s = 0.72 + Math.min(0.85, (weight || 2) * 0.04);
-        footpathDummy.position.set(fx, gy + 0.025, fz);
+        const s = 0.78 + Math.min(0.65, (weight || 8) * 0.02);
+        footpathDummy.position.set(fx, gy + 0.012, fz);
         footpathDummy.rotation.set(0, (fx * 1.7 + fz * 2.3) % 6.28, 0);
         footpathDummy.scale.set(s, 1.0, s);
         footpathDummy.updateMatrix();
         footpathInstanced.setMatrixAt(i, footpathDummy.matrix);
-        // Transition from worn dirt ochre to compacted stone grey as traffic grows
-        if ((weight || 0) >= 25) footpathCol.setHex(0x9ca3af);
-        else footpathCol.setHex(0xb68d5c);
+        if ((weight || 0) >= 30) footpathCol.setHex(0x9ca3af);
+        else footpathCol.setHex(0xa68966);
         footpathInstanced.setColorAt(i, footpathCol);
       }
       if (fpCount > 0) {
@@ -4560,10 +4695,24 @@
 
       if (!hasInitialFramed && state.agents.length > 0 && camMode === 'topdown') {
         hasInitialFramed = true;
-        const fAg = state.agents.find(a => a.id === selectedSubjectId) || state.agents[0];
-        const fy = terrainHeight(fAg.x, fAg.y);
-        controls.target.set(fAg.x, fy + 0.4, fAg.y);
-        camera.position.set(fAg.x + 2.5, fy + 11.5, fAg.y + 14.5);
+        // Smart Village Framing: land directly on the busiest settlement (most structures + citizens), NOT a lone nomad!
+        let bestX = state.agents[0].x, bestZ = state.agents[0].y, bestScore = -1;
+        const candidates = (state.structures && state.structures.length > 0) ? state.structures : state.agents;
+        for (const c of candidates) {
+          let score = 0;
+          for (const a of state.agents) {
+            const d2 = (a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y);
+            if (d2 < 625) score += 2;
+          }
+          for (const st of (state.structures || [])) {
+            const d2 = (st.x - c.x) * (st.x - c.x) + (st.y - c.y) * (st.y - c.y);
+            if (d2 < 625) score += 5;
+          }
+          if (score > bestScore) { bestScore = score; bestX = c.x; bestZ = c.y; }
+        }
+        const fy = terrainHeight(bestX, bestZ);
+        controls.target.set(bestX, fy + 0.5, bestZ);
+        camera.position.set(bestX + 4.5, fy + 14.0, bestZ + 17.5);
       }
 
       // Throttle heavy DOM/chart/roster rebuilds to once every 2.0s so WebSocket ticks stay 60 FPS!
