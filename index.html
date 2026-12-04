@@ -1582,10 +1582,12 @@
       return new THREE.CanvasTexture(c);
     }
 
-    const terrainDetailTex = makeOrganicNoiseTexture(256, '#e2e8f0', '#cbd5e1', '#94a3b8', 46, false);
-    const terrainBumpTex = makeOrganicNoiseTexture(256, '#808080', '#b8b8b8', '#484848', 46, true);
-    const barkBumpTex = makeOrganicNoiseTexture(128, '#78350f', '#451a03', '#a16207', 2, true);
-    const stoneBumpTex = makeOrganicNoiseTexture(128, '#64748b', '#94a3b8', '#334155', 2, true);
+    const terrainDetailTex = makeOrganicNoiseTexture(512, '#e2e8f0', '#cbd5e1', '#94a3b8', 58, false);
+    const terrainBumpTex = makeOrganicNoiseTexture(512, '#808080', '#c4c4c4', '#3c3c3c', 58, true);
+    terrainDetailTex.anisotropy = 8;
+    terrainBumpTex.anisotropy = 8;
+    const barkBumpTex = makeOrganicNoiseTexture(256, '#78350f', '#451a03', '#a16207', 2, true);
+    const stoneBumpTex = makeOrganicNoiseTexture(256, '#64748b', '#94a3b8', '#334155', 2, true);
 
     // v27.0 Procedural PBR Architectural Textures (512x512 generated once in GPU memory — 0 KB network cost!)
     function makeMasonryTexture() {
@@ -1980,11 +1982,11 @@
     const crowdData = [];
     const crowdDummy = new THREE.Object3D();
 
-    // v5.0-protocol Two-Tier 1:1 Citizen LOD (closest 72 = full animated humanoid.glb; 73..1,000 = 1:1 InstancedMesh)
-    const MAX_LOD_RIGS = 72;
+    // v5.0-protocol Two-Tier 1:1 Citizen LOD (closest 48 = full animated humanoid.glb; 49..1,000 = 1:1 InstancedMesh)
+    const MAX_LOD_RIGS = 48;
     const MAX_DISTANT_AGENTS = 1000;
-    const distantAgentGeo = new THREE.CapsuleGeometry(0.13, 0.34, 5, 8);
-    const distantAgentMat = new THREE.MeshStandardMaterial({ roughness: 0.52, metalness: 0.08 });
+    const distantAgentGeo = new THREE.CapsuleGeometry(0.13, 0.36, 5, 8);
+    const distantAgentMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.08 });
     const distantAgentsInstanced = new THREE.InstancedMesh(distantAgentGeo, distantAgentMat, MAX_DISTANT_AGENTS);
     distantAgentsInstanced.count = 0;
     distantAgentsInstanced.castShadow = false;
@@ -1993,11 +1995,22 @@
     surfaceWorld.add(distantAgentsInstanced);
     const distantDummy = new THREE.Object3D();
     const distantCol = new THREE.Color();
+    let cachedTier1Ids = new Set();
+    let lastLodRecalcMs = 0;
+    let lastHeavyUiMs = 0;
 
-    // v5.0-protocol Emergent Worn Footpaths (real high-traffic tiles carved organically by living citizens)
+    // v5.0-protocol Emergent Worn Footpaths (real high-traffic tiles with PBR stone/earth relief)
     const MAX_FOOTPATHS = 256;
-    const footpathGeo = new THREE.CylinderGeometry(0.46, 0.52, 0.04, 7);
-    const footpathMat = new THREE.MeshStandardMaterial({ color: 0xb68d5c, roughness: 0.96, metalness: 0.0, transparent: true, opacity: 0.72 });
+    const footpathGeo = new THREE.CylinderGeometry(0.48, 0.54, 0.045, 8);
+    const footpathMat = new THREE.MeshStandardMaterial({
+      color: 0xc29b6c,
+      bumpMap: stoneBumpTex,
+      bumpScale: 0.14,
+      roughness: 0.92,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.78
+    });
     const footpathInstanced = new THREE.InstancedMesh(footpathGeo, footpathMat, MAX_FOOTPATHS);
     footpathInstanced.count = 0;
     footpathInstanced.receiveShadow = true;
@@ -4312,21 +4325,29 @@
         if (selectedEntity.type === 'agent') selectedEntity.id = selectedSubjectId;
       }
 
-      // v5.0-protocol Two-Tier 1:1 LOD: closest 72 living beings get full animated humanoid.glb;
-      // remaining 73..1,000 real 1:1 beings render at exact SQLite coordinates via 1-draw-call InstancedMesh.
+      // v5.0-protocol Two-Tier 1:1 LOD with 2.5s hysteresis so 3D rigs are NOT churned every WebSocket tick!
       let tier1Agents = state.agents;
       let tier2Agents = [];
+      const nowMs = performance.now();
       if (state.agents.length > MAX_LOD_RIGS) {
-        const cx = camera.position.x, cz = camera.position.z;
-        const ranked = state.agents.slice().sort((a, b) => {
-          if (a.id === selectedSubjectId) return -1;
-          if (b.id === selectedSubjectId) return 1;
-          const da = (a.x - cx) * (a.x - cx) + (a.y - cz) * (a.y - cz);
-          const db = (b.x - cx) * (b.x - cx) + (b.y - cz) * (b.y - cz);
-          return da - db;
-        });
-        tier1Agents = ranked.slice(0, MAX_LOD_RIGS);
-        tier2Agents = ranked.slice(MAX_LOD_RIGS, MAX_LOD_RIGS + MAX_DISTANT_AGENTS);
+        if (nowMs - lastLodRecalcMs > 2500 || cachedTier1Ids.size === 0 || (selectedSubjectId && !cachedTier1Ids.has(selectedSubjectId))) {
+          lastLodRecalcMs = nowMs;
+          const cx = camera.position.x, cz = camera.position.z;
+          const ranked = state.agents.slice().sort((a, b) => {
+            if (a.id === selectedSubjectId) return -1;
+            if (b.id === selectedSubjectId) return 1;
+            const da = (a.x - cx) * (a.x - cx) + (a.y - cz) * (a.y - cz);
+            const db = (b.x - cx) * (b.x - cx) + (b.y - cz) * (b.y - cz);
+            return da - db;
+          });
+          cachedTier1Ids = new Set(ranked.slice(0, MAX_LOD_RIGS).map(a => a.id));
+        }
+        tier1Agents = [];
+        tier2Agents = [];
+        for (const ag of state.agents) {
+          if (cachedTier1Ids.has(ag.id) && tier1Agents.length < MAX_LOD_RIGS) tier1Agents.push(ag);
+          else if (tier2Agents.length < MAX_DISTANT_AGENTS) tier2Agents.push(ag);
+        }
       }
 
       const activeIds = new Set();
@@ -4536,6 +4557,21 @@
         footpathInstanced.instanceMatrix.needsUpdate = true;
         if (footpathInstanced.instanceColor) footpathInstanced.instanceColor.needsUpdate = true;
       }
+
+      if (!hasInitialFramed && state.agents.length > 0 && camMode === 'topdown') {
+        hasInitialFramed = true;
+        const fAg = state.agents.find(a => a.id === selectedSubjectId) || state.agents[0];
+        const fy = terrainHeight(fAg.x, fAg.y);
+        controls.target.set(fAg.x, fy + 0.4, fAg.y);
+        camera.position.set(fAg.x + 2.5, fy + 11.5, fAg.y + 14.5);
+      }
+
+      // Throttle heavy DOM/chart/roster rebuilds to once every 2.0s so WebSocket ticks stay 60 FPS!
+      const shouldUpdateHeavyUi = (nowMs - lastHeavyUiMs > 2000) || (lastHeavyUiMs === 0);
+      if (!shouldUpdateHeavyUi) {
+        return;
+      }
+      lastHeavyUiMs = nowMs;
 
       const structIcon = {
         crop_plot: '🌾', hearth: '🔥', shelter: '🛖', granary: '🏺', watercraft: '🛶',
