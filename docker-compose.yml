@@ -22,8 +22,7 @@ services:
     ports:
       - "8000:7860"
     volumes:
-      - universe_chronicles:/app/chronicles
+      - ./chronicles:/app/chronicles
 
 volumes:
   ollama_weights:
-  universe_chronicles:
