@@ -1973,34 +1973,34 @@
       if (grassInstanced.instanceColor) grassInstanced.instanceColor.needsUpdate = true;
     }
 
-    // v5.2 Living Biome Forests & Granite Boulders (2,000 trees + 750 rocks across the entire landmass in 3 draw calls!)
-    const MAX_FOREST_TREES = 2000;
-    const MAX_BIOME_ROCKS = 750;
-    const forestTrunkGeo = new THREE.CylinderGeometry(0.08, 0.14, 1.05, 6);
+    // v5.4 60 FPS Biome Forests & Granite Boulders (1,400 trees + 500 rocks, zero heavy shadow-pass overhead!)
+    const MAX_FOREST_TREES = 1400;
+    const MAX_BIOME_ROCKS = 500;
+    const forestTrunkGeo = new THREE.CylinderGeometry(0.08, 0.14, 1.05, 5);
     forestTrunkGeo.translate(0, 0.52, 0);
-    const forestTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, bumpMap: barkBumpTex, bumpScale: 0.10, roughness: 0.92 });
+    const forestTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 });
     const forestTrunksInst = new THREE.InstancedMesh(forestTrunkGeo, forestTrunkMat, MAX_FOREST_TREES);
-    forestTrunksInst.castShadow = true;
-    forestTrunksInst.receiveShadow = true;
+    forestTrunksInst.castShadow = false;
+    forestTrunksInst.receiveShadow = false;
     forestTrunksInst.count = 0;
     surfaceWorld.add(forestTrunksInst);
 
-    const forestCrownGeo = new THREE.DodecahedronGeometry(0.68, 1);
+    const forestCrownGeo = new THREE.DodecahedronGeometry(0.68, 0);
     forestCrownGeo.scale(1.0, 1.25, 1.0);
     forestCrownGeo.translate(0, 1.38, 0);
     const forestCrownMat = new THREE.MeshStandardMaterial({ roughness: 0.86, metalness: 0.0 });
     const forestCrownsInst = new THREE.InstancedMesh(forestCrownGeo, forestCrownMat, MAX_FOREST_TREES);
-    forestCrownsInst.castShadow = true;
-    forestCrownsInst.receiveShadow = true;
+    forestCrownsInst.castShadow = false;
+    forestCrownsInst.receiveShadow = false;
     forestCrownsInst.count = 0;
     surfaceWorld.add(forestCrownsInst);
 
     const biomeRockGeo = new THREE.DodecahedronGeometry(0.45, 0);
     biomeRockGeo.scale(1.25, 0.72, 1.05);
-    const biomeRockMat = new THREE.MeshStandardMaterial({ color: 0x788290, bumpMap: stoneBumpTex, bumpScale: 0.14, roughness: 0.92 });
+    const biomeRockMat = new THREE.MeshStandardMaterial({ color: 0x788290, roughness: 0.92 });
     const biomeRocksInst = new THREE.InstancedMesh(biomeRockGeo, biomeRockMat, MAX_BIOME_ROCKS);
-    biomeRocksInst.castShadow = true;
-    biomeRocksInst.receiveShadow = true;
+    biomeRocksInst.castShadow = false;
+    biomeRocksInst.receiveShadow = false;
     biomeRocksInst.count = 0;
     surfaceWorld.add(biomeRocksInst);
 
@@ -2086,24 +2086,24 @@
     const crowdData = [];
     const crowdDummy = new THREE.Object3D();
 
-    // v5.2 Two-Piece 1:1 Distant Citizens (body + head InstancedMesh = 2 draw calls for 1,000 real humans!)
-    const MAX_LOD_RIGS = 48;
+    // v5.4 Two-Piece 1:1 Distant Citizens (32 closest = full humanoid.glb; 33..1,000 = ultra-fast InstancedMesh)
+    const MAX_LOD_RIGS = 32;
     const MAX_DISTANT_AGENTS = 1000;
-    const distantAgentGeo = new THREE.CapsuleGeometry(0.115, 0.26, 5, 8);
+    const distantAgentGeo = new THREE.CapsuleGeometry(0.115, 0.26, 4, 6);
     const distantAgentMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.08 });
     const distantAgentsInstanced = new THREE.InstancedMesh(distantAgentGeo, distantAgentMat, MAX_DISTANT_AGENTS);
     distantAgentsInstanced.count = 0;
-    distantAgentsInstanced.castShadow = true;
-    distantAgentsInstanced.receiveShadow = true;
+    distantAgentsInstanced.castShadow = false;
+    distantAgentsInstanced.receiveShadow = false;
     distantAgentsInstanced.frustumCulled = false;
     surfaceWorld.add(distantAgentsInstanced);
 
-    const distantHeadGeo = new THREE.SphereGeometry(0.11, 7, 6);
+    const distantHeadGeo = new THREE.SphereGeometry(0.11, 6, 5);
     const distantHeadMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.50, metalness: 0.04 });
     const distantHeadsInstanced = new THREE.InstancedMesh(distantHeadGeo, distantHeadMat, MAX_DISTANT_AGENTS);
     distantHeadsInstanced.count = 0;
     distantHeadsInstanced.castShadow = false;
-    distantHeadsInstanced.receiveShadow = true;
+    distantHeadsInstanced.receiveShadow = false;
     distantHeadsInstanced.frustumCulled = false;
     surfaceWorld.add(distantHeadsInstanced);
 
@@ -5067,19 +5067,20 @@
       const walkSpeedCloud = 0.72 + viewSpeed * 0.16;
       const strideRate = 6.8 + viewSpeed * 0.25;
 
-      // Smooth 60 FPS dt-based interpolation for all Tier 2 distant citizens (body + head)
+      // Smooth 60 FPS dt-based interpolation for all Tier 2 distant citizens (body + head, cached colors!)
       const tier2Count = distantInterpMap.size;
       distantAgentsInstanced.count = tier2Count;
       distantHeadsInstanced.count = tier2Count;
       if (tier2Count > 0) {
-        const alpha2 = 1.0 - Math.exp(-5.2 * dt);
+        const alpha2 = 1.0 - Math.exp(-3.2 * dt);
         let idx2 = 0;
+        let colorsDirty = (distantInterpMap._lastColorCount !== tier2Count);
         for (const st2 of distantInterpMap.values()) {
           const d2x = st2.tx - st2.x, d2z = st2.tz - st2.z;
           const moving2 = (d2x * d2x + d2z * d2z) > 0.0004;
           st2.x += d2x * alpha2;
           st2.z += d2z * alpha2;
-          const gy2 = terrainHeight(st2.x, st2.z);
+          const gy2 = (st2.gy !== undefined && !moving2) ? st2.gy : (st2.gy = terrainHeight(st2.x, st2.z));
           const bob2 = moving2 ? Math.abs(Math.sin(t * 7.5 + idx2)) * 0.028 : 0;
           const sc2 = st2.scale;
           distantDummy.position.set(st2.x, gy2 + 0.25 * sc2 + bob2, st2.z);
@@ -5087,21 +5088,25 @@
           distantDummy.scale.set(sc2, sc2, sc2);
           distantDummy.updateMatrix();
           distantAgentsInstanced.setMatrixAt(idx2, distantDummy.matrix);
-          distantCol.set(st2.body);
-          distantAgentsInstanced.setColorAt(idx2, distantCol);
 
           distantDummy.position.set(st2.x, gy2 + 0.56 * sc2 + bob2, st2.z);
-          distantDummy.scale.set(sc2, sc2, sc2);
           distantDummy.updateMatrix();
           distantHeadsInstanced.setMatrixAt(idx2, distantDummy.matrix);
-          distantCol.set(st2.head);
-          distantHeadsInstanced.setColorAt(idx2, distantCol);
+          if (colorsDirty) {
+            distantCol.set(st2.body);
+            distantAgentsInstanced.setColorAt(idx2, distantCol);
+            distantCol.set(st2.head);
+            distantHeadsInstanced.setColorAt(idx2, distantCol);
+          }
           idx2++;
         }
         distantAgentsInstanced.instanceMatrix.needsUpdate = true;
-        if (distantAgentsInstanced.instanceColor) distantAgentsInstanced.instanceColor.needsUpdate = true;
         distantHeadsInstanced.instanceMatrix.needsUpdate = true;
-        if (distantHeadsInstanced.instanceColor) distantHeadsInstanced.instanceColor.needsUpdate = true;
+        if (colorsDirty) {
+          distantInterpMap._lastColorCount = tier2Count;
+          if (distantAgentsInstanced.instanceColor) distantAgentsInstanced.instanceColor.needsUpdate = true;
+          if (distantHeadsInstanced.instanceColor) distantHeadsInstanced.instanceColor.needsUpdate = true;
+        }
       }
 
       for (const rig of agentRigs.values()) {
@@ -5152,7 +5157,7 @@
             rig.position.z += (dz / dist) * step;
             ud.targetHeading = Math.atan2(dx, dz);
           } else {
-            const smoothAlpha = 1.0 - Math.exp(-5.2 * dt);
+            const smoothAlpha = 1.0 - Math.exp(-3.2 * dt);
             rig.position.x += dx * smoothAlpha;
             rig.position.z += dz * smoothAlpha;
           }
