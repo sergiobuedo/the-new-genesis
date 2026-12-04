@@ -55,28 +55,31 @@ async def simulation_loop() -> None:
 
     broadcast_seq = 0
     while True:
-        speed = max(1, observatory.speed_multiplier)
-        steps = min(2, max(1, speed))
-        for _ in range(steps):
-            await observatory.step_once()
+        try:
+            speed = max(1, observatory.speed_multiplier)
+            steps = min(2, max(1, speed))
+            for _ in range(steps):
+                await observatory.step_once()
 
-        if connected_clients:
-            broadcast_seq += 1
-            # Send full ~600 KB metrics/chronicles snapshot every 12th frame (~4s);
-            # send lightweight ~40 KB position/animation frame on all intermediate frames!
-            payload = (
-                observatory.snapshot_for_ui()
-                if (broadcast_seq % 12 == 1)
-                else observatory.snapshot_fast_for_ui()
-            )
-            raw_text = json.dumps(payload, ensure_ascii=False)
-            stale: Set[WebSocket] = set()
-            for ws in list(connected_clients):
-                try:
-                    await ws.send_text(raw_text)
-                except Exception:
-                    stale.add(ws)
-            connected_clients.difference_update(stale)
+            if connected_clients:
+                broadcast_seq += 1
+                # Send full ~350-500 KB metrics/chronicles snapshot every 12th frame (~4s);
+                # send lightweight ~40 KB position/animation frame on all intermediate frames!
+                payload = (
+                    observatory.snapshot_for_ui()
+                    if (broadcast_seq % 12 == 1)
+                    else observatory.snapshot_fast_for_ui()
+                )
+                raw_text = json.dumps(payload, ensure_ascii=False)
+                stale: Set[WebSocket] = set()
+                for ws in list(connected_clients):
+                    try:
+                        await ws.send_text(raw_text)
+                    except Exception:
+                        stale.add(ws)
+                connected_clients.difference_update(stale)
+        except Exception as exc:
+            print(f"[simulation_loop] recovered from error: {exc!r}", flush=True)
 
         await asyncio.sleep(0.22)
 

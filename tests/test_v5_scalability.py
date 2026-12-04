@@ -107,3 +107,12 @@ def test_footpaths_and_focal_cap_exported_in_snapshot(tmp_path) -> None:
     assert "control_focal_cap" in snap["metrics"]
     assert snap["metrics"]["focal_cap"] >= 72
     assert snap["metrics"]["control_focal_cap"] == 72
+
+    # Verify fast WebSocket snapshot works cleanly (including for pregnant agents)
+    first_agent = obs.live.living_agents[0]
+    first_agent.is_pregnant = True
+    first_agent.gestation_ticks = 1620
+    fast_snap = obs.snapshot_fast_for_ui()
+    assert fast_snap["fast"] is True
+    assert len(fast_snap["agents"]) == len(obs.live.living_agents)
+    assert any(a["gestation_pct"] == 25 for a in fast_snap["agents"])
