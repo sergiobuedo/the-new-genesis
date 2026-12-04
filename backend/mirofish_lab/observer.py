@@ -21,6 +21,7 @@ from backend.mirofish_lab.storage import LongitudinalWarehouse
 from backend.world.combinatorics import VALID_PROCESSES, synthesize_open_compound
 from backend.world.earth_geography import earth_location_summary
 from backend.world.metapopulation import VectorizedMetapopulation
+from backend.world.spatial_grid import SpatialHashGrid
 from backend.world.physics import (
     BLIND_MATERIALS,
     ENCLAVE_HOMELANDS,
@@ -91,7 +92,26 @@ class PopulationSimulation:
         self.max_generation: int = 1
         self.rebiogenesis_cycle: int = 1
         self._founders_per_lineage: int = founders_per_lineage
+        self._struct_grid: SpatialHashGrid[WorldStructure] = SpatialHashGrid(cell_size=8.0)
+        self._animal_grid: SpatialHashGrid[Any] = SpatialHashGrid(cell_size=8.0)
+        self._corpse_grid: SpatialHashGrid[MortalRemains] = SpatialHashGrid(cell_size=8.0)
+        self.footpath_heat: Dict[Tuple[int, int], float] = {}
         self._spawn_multi_species_founders(founders_per_lineage)
+
+    def compute_adaptive_focal_cap(self) -> int:
+        """v5.0-protocol symmetric achievement-driven 1:1 focal carrying capacity (72..1000).
+
+        Applied identically to both Live and Null arms (zero Deus Ex Machina):
+        a foraging band with no agriculture or architecture remains at the classic
+        Dunbar-scale band (~72), whereas a society that organically develops crops,
+        domestication, permanent structures, and discoveries unlocks village (180+),
+        town (400+), and city (up to 1,000) 1:1 simulated citizens.
+        """
+        crop_bonus = min(140, int(self.crops_planted * 1.5))
+        dom_bonus = min(68, int(self.domesticated_count * 4))
+        struct_bonus = min(420, int(len(self.world.structures) * 8))
+        disc_bonus = min(300, int(len(self.discoveries) * 6))
+        return max(72, min(1000, 72 + crop_bonus + dom_bonus + struct_bonus + disc_bonus))
 
     def _are_close_kin(self, a: KobAgent, b: KobAgent) -> bool:
         """Human-like Westermarck incest avoidance (parents, children, or full/half siblings)."""
@@ -292,10 +312,22 @@ class PopulationSimulation:
 
         cortex_requests: List[Tuple[KobAgent, str]] = []
 
-        # O(1) Spatial Hash Grid (cell size = 6) — prevents O(N^2) lag at high populations!
+        # O(N) Spatial Hash Grids (v5.0-protocol) — prevents O(N^2) lag from 72 up to 1,000+ 1:1 citizens
         agent_grid: Dict[Tuple[int, int], List[KobAgent]] = defaultdict(list)
         for a in living:
             agent_grid[(int(a.x) // 6, int(a.y) // 6)].append(a)
+        self._struct_grid.rebuild(list(self.world.structures.values()))
+        self._animal_grid.rebuild([an for an in self.world.animals.values() if an.alive])
+        self._corpse_grid.rebuild(list(self.world.corpses.values()))
+
+        # Record emergent worn footpaths from real agent movement (sampled every 10 ticks)
+        if self.world.tick_count % 10 == 0 and living:
+            heat = self.footpath_heat
+            for a in living:
+                cell = (int(round(a.x)), int(round(a.y)))
+                heat[cell] = min(200.0, heat.get(cell, 0.0) + 1.0)
+            if len(heat) > 1500:
+                self.footpath_heat = {k: v * 0.92 for k, v in heat.items() if v * 0.92 >= 1.5}
 
         if self.world.tick_count % 16 == 0:
             self._process_predator_ecology(living)
@@ -359,21 +391,9 @@ class PopulationSimulation:
 
             gx, gy = int(round(agent.x)), int(round(agent.y))
             tile_items = self.world.resources.get((gx, gy), [])
-            nearby_structs = [
-                st
-                for st in self.world.structures.values()
-                if math.hypot(st.x - agent.x, st.y - agent.y) <= 5.5
-            ]
-            nearby_animals = [
-                an
-                for an in self.world.animals.values()
-                if an.alive and math.hypot(an.x - agent.x, an.y - agent.y) <= 7.0
-            ]
-            nearby_corpses = [
-                cp
-                for cp in self.world.corpses.values()
-                if math.hypot(cp.x - agent.x, cp.y - agent.y) <= 5.5
-            ]
+            nearby_structs = self._struct_grid.query_radius(agent.x, agent.y, 5.5)
+            nearby_animals = self._animal_grid.query_radius(agent.x, agent.y, 7.0)
+            nearby_corpses = self._corpse_grid.query_radius(agent.x, agent.y, 5.5)
 
             if agent.utterance_ttl > 0:
                 agent.utterance_ttl -= 1
@@ -412,7 +432,7 @@ class PopulationSimulation:
                     agent.last_cortex_tick = self.world.tick_count
                     cortex_requests.append((agent, prompt))
 
-        if self.world.tick_count % 10 == 0 and len(self.living_agents) < 180:
+        if self.world.tick_count % 10 == 0 and len(self.living_agents) < self.compute_adaptive_focal_cap():
             self._check_species_reproduction()
 
         # Distant Continental Refugia (strictly disabled in scientific benchmarks via allow_refugia=False!)
@@ -2422,17 +2442,20 @@ class MiroFishObservatory:
                 self.live_metapop.step_day(season_index=self.live.world.season_index, focal_cultural_bonus=focal_bonus)
             if self.null_metapop is not None:
                 self.null_metapop.step_day(season_index=self.control.world.season_index, focal_cultural_bonus=0.0)
-            # Symmetric 1:1 inter-band migration from global 100k metapopulation into focal valleys (target ~24/enclave = 72 lively Dunbar band)
+            # Symmetric 1:1 inter-band migration from global metapopulation into focal valleys (v5.0-protocol adaptive cap: 72 -> 1,000)
             if self.live.world.day % 60 == 0:
                 for sim_arm, mp_arm, is_live_arm in (
                     (self.live, self.live_metapop, True),
                     (self.control, self.null_metapop, False),
                 ):
-                    if mp_arm is not None and mp_arm.population >= 1000 and len(sim_arm.living_agents) < 72:
+                    focal_cap = sim_arm.compute_adaptive_focal_cap()
+                    cur_pop = len(sim_arm.living_agents)
+                    if mp_arm is not None and mp_arm.population >= 1000 and cur_pop < focal_cap:
                         arrivals: List[str] = []
-                        for _ in range(4):
+                        wave_rounds = min(12, max(4, (focal_cap - cur_pop) // 6))
+                        for _ in range(wave_rounds):
                             for lin in ("Sylphid", "Lithokin", "Vespera"):
-                                if len(sim_arm.living_agents) >= 72:
+                                if len(sim_arm.living_agents) >= focal_cap:
                                     break
                                 mig = mp_arm.dispatch_real_migrant(lin)
                                 if mig is not None:
@@ -3102,6 +3125,8 @@ class MiroFishObservatory:
             "llm_deliberations": self.cortex.total_calls,
             "epistemic_scrubs": self.cortex.epistemic_scrubs,
             "ledger_head_hash": self.last_hash[:16],
+            "focal_cap": self.live.compute_adaptive_focal_cap(),
+            "control_focal_cap": self.control.compute_adaptive_focal_cap(),
             "metapopulation_live": self.live_metapop.summary() if self.live_metapop is not None else None,
             "metapopulation_null": self.null_metapop.summary() if self.null_metapop is not None else None,
         }
@@ -3289,6 +3314,11 @@ class MiroFishObservatory:
                 [x, y, BLIND_MATERIALS[items[0]].color_hex]
                 for (x, y), items in list(self.live.world.resources.items())[:550]
                 if items
+            ],
+            "footpaths": [
+                [x, y, round(w, 1)]
+                for (x, y), w in sorted(self.live.footpath_heat.items(), key=lambda kv: kv[1], reverse=True)[:240]
+                if w >= 2.0
             ],
             "metrics": metrics,
             "recent_fx": self.live.recent_fx[-12:],

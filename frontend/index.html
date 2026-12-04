@@ -1976,6 +1976,32 @@
     const crowdData = [];
     const crowdDummy = new THREE.Object3D();
 
+    // v5.0-protocol Two-Tier 1:1 Citizen LOD (closest 72 = full animated humanoid.glb; 73..1,000 = 1:1 InstancedMesh)
+    const MAX_LOD_RIGS = 72;
+    const MAX_DISTANT_AGENTS = 1000;
+    const distantAgentGeo = new THREE.CapsuleGeometry(0.13, 0.34, 5, 8);
+    const distantAgentMat = new THREE.MeshStandardMaterial({ roughness: 0.52, metalness: 0.08 });
+    const distantAgentsInstanced = new THREE.InstancedMesh(distantAgentGeo, distantAgentMat, MAX_DISTANT_AGENTS);
+    distantAgentsInstanced.count = 0;
+    distantAgentsInstanced.castShadow = false;
+    distantAgentsInstanced.receiveShadow = true;
+    distantAgentsInstanced.frustumCulled = false;
+    surfaceWorld.add(distantAgentsInstanced);
+    const distantDummy = new THREE.Object3D();
+    const distantCol = new THREE.Color();
+
+    // v5.0-protocol Emergent Worn Footpaths (real high-traffic tiles carved organically by living citizens)
+    const MAX_FOOTPATHS = 256;
+    const footpathGeo = new THREE.CylinderGeometry(0.46, 0.52, 0.04, 7);
+    const footpathMat = new THREE.MeshStandardMaterial({ color: 0xb68d5c, roughness: 0.96, metalness: 0.0, transparent: true, opacity: 0.72 });
+    const footpathInstanced = new THREE.InstancedMesh(footpathGeo, footpathMat, MAX_FOOTPATHS);
+    footpathInstanced.count = 0;
+    footpathInstanced.receiveShadow = true;
+    footpathInstanced.frustumCulled = false;
+    surfaceWorld.add(footpathInstanced);
+    const footpathDummy = new THREE.Object3D();
+    const footpathCol = new THREE.Color();
+
     function populateRegionalCrowds() {
       crowdData.length = 0;
       crowdInstanced.count = 0;
@@ -3106,6 +3132,7 @@
         const stoneMatE = new THREE.MeshStandardMaterial({ map: masonryAlbedoTex, color: 0xe7e5e4, bumpMap: stoneBumpTex, bumpScale: 0.14, roughness: 0.82 });
         const trimMatE = new THREE.MeshStandardMaterial({ map: timberAlbedoTex, color: 0x78350f, bumpMap: barkBumpTex, bumpScale: 0.08, roughness: 0.88 });
         const winMatE = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.85, roughness: 0.35 });
+        g.userData.windowMat = winMatE;
         const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.16, 1.72), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 }));
         plinth.position.y = 0.08; g.add(plinth);
         for (let lv = 0; lv < stories; lv++) {
@@ -4281,8 +4308,25 @@
         if (selectedEntity.type === 'agent') selectedEntity.id = selectedSubjectId;
       }
 
+      // v5.0-protocol Two-Tier 1:1 LOD: closest 72 living beings get full animated humanoid.glb;
+      // remaining 73..1,000 real 1:1 beings render at exact SQLite coordinates via 1-draw-call InstancedMesh.
+      let tier1Agents = state.agents;
+      let tier2Agents = [];
+      if (state.agents.length > MAX_LOD_RIGS) {
+        const cx = camera.position.x, cz = camera.position.z;
+        const ranked = state.agents.slice().sort((a, b) => {
+          if (a.id === selectedSubjectId) return -1;
+          if (b.id === selectedSubjectId) return 1;
+          const da = (a.x - cx) * (a.x - cx) + (a.y - cz) * (a.y - cz);
+          const db = (b.x - cx) * (b.x - cx) + (b.y - cz) * (b.y - cz);
+          return da - db;
+        });
+        tier1Agents = ranked.slice(0, MAX_LOD_RIGS);
+        tier2Agents = ranked.slice(MAX_LOD_RIGS, MAX_LOD_RIGS + MAX_DISTANT_AGENTS);
+      }
+
       const activeIds = new Set();
-      for (const ag of state.agents) {
+      for (const ag of tier1Agents) {
         activeIds.add(ag.id);
         let rig = agentRigs.get(ag.id);
         if (!rig) {
@@ -4368,6 +4412,25 @@
         }
       }
 
+      // Render Tier 2 real 1:1 distant citizens (zero fake sprites — exact SQLite coordinates & lineage colors)
+      distantAgentsInstanced.count = tier2Agents.length;
+      for (let i = 0; i < tier2Agents.length; i++) {
+        const ag = tier2Agents[i];
+        const sc = (ag.scale || 1.0) * WORLD_ENTITY_SCALE;
+        const gy = terrainHeight(ag.x, ag.y);
+        distantDummy.position.set(ag.x, gy + 0.30 * sc, ag.y);
+        distantDummy.rotation.set(0, ag.heading || 0, 0);
+        distantDummy.scale.set(sc, sc, sc);
+        distantDummy.updateMatrix();
+        distantAgentsInstanced.setMatrixAt(i, distantDummy.matrix);
+        distantCol.set(ag.body_color || '#38bdf8');
+        distantAgentsInstanced.setColorAt(i, distantCol);
+      }
+      if (tier2Agents.length > 0) {
+        distantAgentsInstanced.instanceMatrix.needsUpdate = true;
+        if (distantAgentsInstanced.instanceColor) distantAgentsInstanced.instanceColor.needsUpdate = true;
+      }
+
       const animIds = new Set();
       for (const an of (state.animals || [])) {
         animIds.add(an.id);
@@ -4422,6 +4485,9 @@
           const on = st.fuel > 0;
           sm.userData.flame.visible = on; sm.userData.light.intensity = on ? 4.2 : 0.0;
         }
+        if (sm.userData.windowMat) {
+          sm.userData.windowMat.emissiveIntensity = state.world.is_night ? 1.95 : 0.35;
+        }
       }
       for (const [sid, sm] of structMeshes.entries()) {
         if (!sIds.has(sid)) { surfaceWorld.remove(sm); disposeObject3D(sm); structMeshes.delete(sid); }
@@ -4443,6 +4509,29 @@
       }
       resInstanced.instanceMatrix.needsUpdate = true;
       if (resInstanced.instanceColor) resInstanced.instanceColor.needsUpdate = true;
+
+      // v5.0-protocol Emergent Footpaths (worn organically by citizen traffic)
+      const fpList = state.footpaths || [];
+      const fpCount = Math.min(MAX_FOOTPATHS, fpList.length);
+      footpathInstanced.count = fpCount;
+      for (let i = 0; i < fpCount; i++) {
+        const [fx, fz, weight] = fpList[i];
+        const gy = terrainHeight(fx, fz);
+        const s = 0.72 + Math.min(0.85, (weight || 2) * 0.04);
+        footpathDummy.position.set(fx, gy + 0.025, fz);
+        footpathDummy.rotation.set(0, (fx * 1.7 + fz * 2.3) % 6.28, 0);
+        footpathDummy.scale.set(s, 1.0, s);
+        footpathDummy.updateMatrix();
+        footpathInstanced.setMatrixAt(i, footpathDummy.matrix);
+        // Transition from worn dirt ochre to compacted stone grey as traffic grows
+        if ((weight || 0) >= 25) footpathCol.setHex(0x9ca3af);
+        else footpathCol.setHex(0xb68d5c);
+        footpathInstanced.setColorAt(i, footpathCol);
+      }
+      if (fpCount > 0) {
+        footpathInstanced.instanceMatrix.needsUpdate = true;
+        if (footpathInstanced.instanceColor) footpathInstanced.instanceColor.needsUpdate = true;
+      }
 
       const structIcon = {
         crop_plot: '🌾', hearth: '🔥', shelter: '🛖', granary: '🏺', watercraft: '🛶',
