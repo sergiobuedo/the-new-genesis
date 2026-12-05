@@ -2118,6 +2118,16 @@ class MiroFishObservatory:
         self._last_logged_day: int = 0
         self._cached_metrics: Optional[Dict[str, Any]] = None
 
+        # v5.7: continue the SHA-256 chain across restarts instead of re-rooting at 0x00..00
+        try:
+            if self.ledger_file.exists() and self.ledger_file.stat().st_size > 0:
+                with open(self.ledger_file, "rb") as fh:
+                    fh.seek(max(0, self.ledger_file.stat().st_size - 65536))
+                    tail_lines = [ln for ln in fh.read().splitlines() if ln.strip()]
+                if tail_lines:
+                    self.last_hash = json.loads(tail_lines[-1].decode("utf-8"))["seq_hash"]
+        except Exception as exc:
+            print(f"[ledger] could not resume chain head: {exc!r}", flush=True)
         self._append_ledger_entry(
             "UNIVERSE_XXV_V5_BOOT",
             {

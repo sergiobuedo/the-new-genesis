@@ -26,9 +26,16 @@ def test_restart_restores_live_and_null_verbatim(tmp_path) -> None:
     null_fp = _fingerprint(obs.control)
     tick = obs.live.world.tick_count
     obs.save_full_state()
+    head_before = obs.last_hash
     obs.warehouse.close()
 
     obs2 = MiroFishObservatory(ledger_dir=tmp_path, seed=5003, founders_per_lineage=3, enable_metapopulation=False)
+    import json as _json
+
+    chain = [_json.loads(ln) for ln in (tmp_path / "event_chain.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+    for prev, cur in zip(chain, chain[1:]):
+        assert cur["prev_hash"] == prev["seq_hash"], "SHA-256 chain must continue across restarts"
+    assert any(c["prev_hash"] == head_before for c in chain)
     assert obs2.live.world.tick_count == tick
     assert _fingerprint(obs2.live) == live_fp
     assert _fingerprint(obs2.control) == null_fp
