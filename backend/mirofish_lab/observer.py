@@ -98,6 +98,12 @@ class PopulationSimulation:
         self.footpath_heat: Dict[Tuple[int, int], float] = {}
         self._spawn_multi_species_founders(founders_per_lineage)
 
+    def __getstate__(self) -> Dict[str, Any]:
+        state = self.__dict__.copy()
+        state["cortex"] = None
+        state["warehouse"] = None
+        return state
+
     def compute_adaptive_focal_cap(self) -> int:
         """v5.0-protocol symmetric achievement-driven 1:1 focal carrying capacity (72..1000).
 
@@ -2126,8 +2132,75 @@ class MiroFishObservatory:
         self._restore_saved_cosmos_if_present()
         self._cached_metrics = self.compute_scientific_metrics()
 
+    # ------------------------------------------------------------------
+    # v5.7 Faithful full-state persistence (both Live AND Null arms).
+    # Restarts must never cull, re-randomise genomes, inject social bonds,
+    # or re-found the Null control. The full Python state of both arms is
+    # pickled once per planetary day and restored verbatim on boot.
+    # ------------------------------------------------------------------
+    FULL_STATE_FILE = "full_state_v57.pkl"
+
+    def save_full_state(self) -> None:
+        import os
+        import pickle
+
+        target = self.ledger_dir / self.FULL_STATE_FILE
+        tmp = target.with_suffix(".pkl.tmp")
+        payload = {
+            "format": "v5.7",
+            "live": self.live,
+            "control": self.control,
+            "last_logged_day": self._last_logged_day,
+            "history_series": self.history_series,
+            "daily_logs": self.daily_logs,
+        }
+        with open(tmp, "wb") as fh:
+            pickle.dump(payload, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, target)
+
+    def _restore_full_state_if_present(self) -> bool:
+        import pickle
+
+        target = self.ledger_dir / self.FULL_STATE_FILE
+        if not target.exists():
+            return False
+        try:
+            with open(target, "rb") as fh:
+                payload = pickle.load(fh)
+            if payload.get("format") != "v5.7":
+                return False
+            live = payload["live"]
+            control = payload["control"]
+            live.cortex = self.cortex
+            live.warehouse = self.warehouse
+            control.cortex = None
+            control.warehouse = None
+            for sim in (live, control):
+                for ag in sim.agents.values():
+                    ag.pending_cortex = False
+            self.live = live
+            self.control = control
+            self._last_logged_day = int(payload.get("last_logged_day", live.world.day))
+            self.history_series = list(payload.get("history_series", []))
+            self.daily_logs = list(payload.get("daily_logs", []))
+            self._append_ledger_entry(
+                "UNIVERSE_XXV_V57_FAITHFUL_RESTORE",
+                {
+                    "tick": live.world.tick_count,
+                    "live_alive": len(live.living_agents),
+                    "null_alive": len(control.living_agents),
+                    "timestamp": time.time(),
+                },
+            )
+            return True
+        except Exception as exc:
+            print(f"[restore] full-state restore failed, falling back: {exc!r}", flush=True)
+            return False
+
     def _restore_saved_cosmos_if_present(self) -> None:
         """Restores ongoing civilization seamlessly on restart so evolution NEVER resets!"""
+        if self._restore_full_state_if_present():
+            return
         state_path = self.ledger_dir / "latest_public_state.json"
         if not state_path.exists():
             return
@@ -2487,6 +2560,10 @@ class MiroFishObservatory:
             (self.ledger_dir / "latest_public_state.json").write_text(
                 json.dumps(self.snapshot_for_ui(), ensure_ascii=False), encoding="utf-8"
             )
+            try:
+                self.save_full_state()
+            except Exception as exc:
+                print(f"[persist] full-state save failed: {exc!r}", flush=True)
 
             if self.live.world.day % 10 == 0:
                 self.save_metapop_checkpoints()
