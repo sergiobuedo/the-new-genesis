@@ -98,6 +98,25 @@ class PopulationSimulation:
         self.footpath_heat: Dict[Tuple[int, int], float] = {}
         self._spawn_multi_species_founders(founders_per_lineage)
 
+    def prune_dead_agents(self) -> int:
+        """v5.9: Remove deceased agents no longer referenced as parents of any living agent.
+        Keeps RAM and full_state_v57.pkl bounded (<2 MB) over centuries while preserving
+        full historical records in SQLite and event_chain.jsonl.
+        """
+        referenced_parents = set()
+        for a in self.agents.values():
+            if a.alive and a.parents:
+                for pid in a.parents:
+                    if pid:
+                        referenced_parents.add(pid)
+        dead_keys = [
+            aid for aid, a in self.agents.items()
+            if (not a.alive) and (aid not in referenced_parents)
+        ]
+        for aid in dead_keys:
+            del self.agents[aid]
+        return len(dead_keys)
+
     def __getstate__(self) -> Dict[str, Any]:
         state = self.__dict__.copy()
         state["cortex"] = None
@@ -1162,7 +1181,7 @@ class PopulationSimulation:
             self.enable_culture
             and "grain_seed" in agent.inventory
             and agent.energy > 68.0
-            and len(self.world.structures) < 26
+            and sum(1 for st in self.world.structures.values() if st.kind == "crop_plot") < 80
             and (agent.current_intent == "plant_seed" or (agent.inventory.count("grain_seed") >= 3 and self.world.rng.random() < 0.025))
         ):
             too_close_crop = any(
@@ -1547,7 +1566,7 @@ class PopulationSimulation:
             self.enable_culture
             and agent.current_intent == "excavate"
             and agent.energy > 62.0
-            and len(self.world.structures) < 32
+            and sum(1 for st in self.world.structures.values() if st.kind == "burrow_network") < 30
         ):
             agent.current_intent = "forage"
             existing_b = next(
@@ -2156,6 +2175,8 @@ class MiroFishObservatory:
 
         target = self.ledger_dir / self.FULL_STATE_FILE
         tmp = target.with_suffix(".pkl.tmp")
+        self.live.prune_dead_agents()
+        self.control.prune_dead_agents()
         payload = {
             "format": "v5.7",
             "live": self.live,
@@ -2163,6 +2184,7 @@ class MiroFishObservatory:
             "last_logged_day": self._last_logged_day,
             "history_series": self.history_series,
             "daily_logs": self.daily_logs,
+            "cortex_total_calls": self.cortex.total_calls,
         }
         with open(tmp, "wb") as fh:
             pickle.dump(payload, fh, protocol=pickle.HIGHEST_PROTOCOL)
@@ -2193,6 +2215,9 @@ class MiroFishObservatory:
             self._last_logged_day = int(payload.get("last_logged_day", live.world.day))
             self.history_series = list(payload.get("history_series", []))
             self.daily_logs = list(payload.get("daily_logs", []))
+            self.cortex.total_calls = int(payload.get("cortex_total_calls", self.cortex.total_calls))
+            self.live.prune_dead_agents()
+            self.control.prune_dead_agents()
             self._append_ledger_entry(
                 "UNIVERSE_XXV_V57_FAITHFUL_RESTORE",
                 {
@@ -2577,8 +2602,11 @@ class MiroFishObservatory:
 
             if self.live.world.day % 10 == 0:
                 self.save_metapop_checkpoints()
+            if self.live.world.day % 365 == 0:
                 report = self.generate_era_report(metrics)
                 self.reports.append(report)
+                if len(self.reports) > 25:
+                    self.reports.pop(0)
                 self._append_ledger_entry("SEASON_REPORT", report)
 
     def save_metapop_checkpoints(self) -> None:

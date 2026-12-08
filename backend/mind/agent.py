@@ -437,7 +437,7 @@ class OllamaCortex:
         self.total_calls: int = 0
         self.epistemic_scrubs: int = 0
         self._sem = asyncio.Semaphore(1)
-        self._client = httpx.AsyncClient(timeout=12.0)
+        self._client = httpx.AsyncClient(timeout=45.0)
 
     async def probe(self) -> bool:
         if self.cloud_api_base and self.cloud_api_key:

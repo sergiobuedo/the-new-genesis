@@ -1,0 +1,84 @@
+"""v5.9 regression tests for full tech reachability, Ollama CPU timeout, and dead-agent pruning."""
+
+from __future__ import annotations
+
+from backend.mind.agent import OllamaCortex
+from backend.mirofish_lab.observer import MiroFishObservatory
+from backend.world.physics import CosmosWorld, WorldStructure
+
+
+def test_full_tech_chain_bronze_glass_coil_edifice_reachable() -> None:
+    w = CosmosWorld(seed=5901)
+    # Place an active hearth near (10, 10)
+    w.structures["H-1"] = WorldStructure(
+        id="H-1",
+        kind="hearth",
+        sensory_name="crackling stone-ring hearth",
+        creator_id="SYL-001",
+        creator_lineage="Sylphid",
+        created_day=1,
+        x=10.0,
+        y=10.0,
+        fuel=80.0,
+        tech_tier=1,
+    )
+    insights: dict[str, int] = {"build_lore": 2}
+
+    # 1. Bronze metallurgy (requires 3 trials near hearth -> writes metallurgy_lore)
+    crafted = None
+    for _ in range(3):
+        crafted, _, _, _ = w.attempt_empirical_experiment(
+            "copper_ore", "tin_ore", ["copper_ore", "tin_ore"], insights, 10.0, 10.0, "SYL-001"
+        )
+    assert crafted == "bronze_tool"
+    assert insights.get("metallurgy_lore", 0) >= 3
+
+    # 2. Silica glass near hearth (2 trials)
+    glass = None
+    for _ in range(2):
+        glass, _, _, _ = w.attempt_empirical_experiment(
+            "shard_translucent", "clay_gray", ["shard_translucent", "clay_gray"], insights, 10.0, 10.0, "SYL-001"
+        )
+    assert glass == "silica_glass"
+
+    # 3. Copper coil (electromagnetic induction) — previously unreachable due to ghost key 'bronze_lore'!
+    coil = None
+    for _ in range(2):
+        coil, _, _, _ = w.attempt_empirical_experiment(
+            "copper_ore", "magnetite_ore", ["copper_ore", "magnetite_ore"], insights, 10.0, 10.0, "SYL-001"
+        )
+    assert coil == "copper_coil"
+
+    # 4. Multi-story architectural edifice (stone + silica_glass with build_lore >= 2)
+    _, st, outcome, _ = w.attempt_empirical_experiment(
+        "slab_dense", "silica_glass", ["slab_dense", "silica_glass"], insights, 10.0, 10.0, "SYL-001"
+    )
+    assert outcome == "breakthrough"
+    assert st is not None and st.kind == "edifice"
+
+
+def test_ollama_timeout_allows_cpu_inference() -> None:
+    c = OllamaCortex()
+    assert c._client.timeout.read is None or c._client.timeout.read >= 30.0
+
+
+def test_prune_dead_agents_and_persist_cortex_calls(tmp_path) -> None:
+    obs = MiroFishObservatory(ledger_dir=tmp_path, seed=5902, founders_per_lineage=3, enable_metapopulation=False)
+    all_ids = list(obs.live.agents.keys())
+    # Mark first two agents dead; reference the first one as parent of the third (living) agent
+    obs.live.agents[all_ids[0]].alive = False
+    obs.live.agents[all_ids[1]].alive = False
+    obs.live.agents[all_ids[2]].parents = (all_ids[0], "")
+
+    pruned = obs.live.prune_dead_agents()
+    assert pruned == 1
+    assert all_ids[0] in obs.live.agents  # referenced deceased parent kept
+    assert all_ids[1] not in obs.live.agents  # unreferenced deceased agent pruned
+
+    obs.cortex.total_calls = 42
+    obs.save_full_state()
+    obs.warehouse.close()
+
+    obs2 = MiroFishObservatory(ledger_dir=tmp_path, seed=5902, founders_per_lineage=3, enable_metapopulation=False)
+    assert obs2.cortex.total_calls == 42
+    obs2.warehouse.close()

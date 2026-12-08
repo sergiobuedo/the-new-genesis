@@ -1202,7 +1202,7 @@ class CosmosWorld:
                     gy = int(round(cv.y + self.rng.uniform(-1.5, 1.5)))
                     ore = self.rng.choice(("orb_root", "slab_dense", "nodule_red", "copper_ore", "tin_ore", "magnetite_ore"))
                     self._add_resource_at(gx, gy, ore)
-            if self.weather == "storm" and len(self.structures) < 28 and self.chunks and self.rng.random() < 0.04:
+            if self.weather == "storm" and len(self.structures) < 200 and self.chunks and self.rng.random() < 0.04:
                 cx, cy = self.rng.choice(list(self.chunks.keys()))
                 lx, ly = self.find_nearest_dry_spot(cx * CHUNK_SIZE + 8.0, cy * CHUNK_SIZE + 8.0)
                 self._struct_seq += 1
@@ -1598,8 +1598,8 @@ class CosmosWorld:
             {code_a, code_b} & {"composite_tool", "bronze_tool", "wheeled_cart", "silica_glass", "copper_coil", "refined_fuel"}
         )
 
-        # 6. Masonry / Earthen Shelter
-        if not has_adv_component and max_insul >= 0.72 and (max_hard >= 0.4 or max_mall >= 0.8) and {code_a, code_b} != {"rod_porous", "slab_dense"}:
+        # 6. Masonry / Earthen Shelter (exclude wheel pair and silica+clay near hearth so glassmaking is reachable!)
+        if not has_adv_component and max_insul >= 0.72 and (max_hard >= 0.4 or max_mall >= 0.8) and {code_a, code_b} != {"rod_porous", "slab_dense"} and not (near_hearth and {code_a, code_b} == {"shard_translucent", "clay_gray"}):
             lvl = insight_map.get("build_lore", 0) + 1
             insight_map["build_lore"] = lvl
             if lvl < 2:
@@ -1630,8 +1630,8 @@ class CosmosWorld:
                 "Constructed a weatherproof stone-and-timber shelter hut!",
             )
 
-        # 7. Kaolin Ceramic Storage Granary
-        if not has_adv_component and max_mall >= 0.88 and (max_bind >= 0.75 or max_flam >= 0.7 or near_hearth):
+        # 7. Kaolin Ceramic Storage Granary (exclude silica+clay near hearth so glassmaking at #12B is reachable!)
+        if not has_adv_component and max_mall >= 0.88 and (max_bind >= 0.75 or max_flam >= 0.7 or near_hearth) and not (near_hearth and {code_a, code_b} == {"shard_translucent", "clay_gray"}):
             lvl = insight_map.get("vessel_lore", 0) + 1
             insight_map["vessel_lore"] = lvl
             if lvl < 2:
@@ -1873,7 +1873,7 @@ class CosmosWorld:
             insight_map["glass_lore"] = lvl
             if lvl >= 2:
                 return ("silica_glass", None, "breakthrough", "Fused siliceous stone and clay at high heat into clear silica glass & lenses!")
-        if ({code_a, code_b} & {"copper_ore", "bronze_tool"}) and ({code_a, code_b} & {"magnetite_ore", "compass_stone"}) and insight_map.get("bronze_lore", 0) >= 1:
+        if ({code_a, code_b} & {"copper_ore", "bronze_tool"}) and ({code_a, code_b} & {"magnetite_ore", "compass_stone"}) and (insight_map.get("metallurgy_lore", 0) >= 1 or "bronze_tool" in (code_a, code_b)):
             lvl = insight_map.get("electromag_lore", 0) + 1
             insight_map["electromag_lore"] = lvl
             if lvl >= 2:
