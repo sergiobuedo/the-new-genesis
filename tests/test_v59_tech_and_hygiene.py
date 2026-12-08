@@ -56,6 +56,22 @@ def test_full_tech_chain_bronze_glass_coil_edifice_reachable() -> None:
     assert outcome == "breakthrough"
     assert st is not None and st.kind == "edifice"
 
+    # 5. Refined fuel near hearth (previously shadowed by #9 crafted_ornament!) -> air_craft & orbital_satellite
+    fuel = None
+    for _ in range(2):
+        fuel, _, _, _ = w.attempt_empirical_experiment(
+            "resin_gold", "fossil_amber", ["resin_gold", "fossil_amber"], insights, 10.0, 10.0, "SYL-001"
+        )
+    assert fuel == "refined_fuel"
+    _, st_comm, _, _ = w.attempt_empirical_experiment("copper_coil", "silica_glass", ["copper_coil", "silica_glass"], insights, 10.0, 10.0, "SYL-001")
+    _, st_veh, _, _ = w.attempt_empirical_experiment("wheeled_cart", "refined_fuel", ["wheeled_cart", "refined_fuel"], insights, 10.0, 10.0, "SYL-001")
+    _, st_air, _, _ = w.attempt_empirical_experiment("refined_fuel", "warm_cloak", ["refined_fuel", "warm_cloak"], insights, 10.0, 10.0, "SYL-001")
+    _, st_sat, _, _ = w.attempt_empirical_experiment("copper_coil", "refined_fuel", ["copper_coil", "refined_fuel"], insights, 10.0, 10.0, "SYL-001")
+    assert st_comm is not None and st_comm.kind == "comm_relay"
+    assert st_veh is not None and st_veh.kind == "land_vehicle"
+    assert st_air is not None and st_air.kind == "air_craft"
+    assert st_sat is not None and st_sat.kind == "orbital_satellite"
+
 
 def test_ollama_timeout_allows_cpu_inference() -> None:
     c = OllamaCortex()

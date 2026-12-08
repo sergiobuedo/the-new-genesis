@@ -1696,9 +1696,10 @@ class CosmosWorld:
                 f"Carved a permanent stone stele inscribed with «{utterance_mark}»!",
             )
 
-        # 9. Unprompted Symbolic Art / Precious Mineral Working (ONLY if they experiment on rare minerals!)
+        # 9. Unprompted Symbolic Art / Precious Mineral Working (exclude fuel distillation pair near hearth!)
         max_luster = max(mat_a.luster, mat_b.luster)
-        if not has_adv_component and max_luster >= 0.80 and (max_bind >= 0.75 or max_hard >= 0.78):
+        is_fuel_distill = near_hearth and "resin_gold" in (code_a, code_b) and bool({code_a, code_b} & {"fossil_amber", "nodule_red"})
+        if not has_adv_component and not is_fuel_distill and max_luster >= 0.80 and (max_bind >= 0.75 or max_hard >= 0.78):
             lvl = insight_map.get("lapidary_lore", 0) + 1
             insight_map["lapidary_lore"] = lvl
             if lvl < 2:
