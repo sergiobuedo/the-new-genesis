@@ -1420,9 +1420,15 @@ class CosmosWorld:
                 dead_ids.append(sid)
         for sid in dead_ids:
             del self.structures[sid]
-        if len(self.structures) > 32:
+        # v5.8-protocol: separate cairn cemetery recycling (keep newest 45) and raise active settlement
+        # structure capacity from 32 -> 400 so hearths, huts, crops, and edifices are never deleted by cairns.
+        cairns = [sid for sid, st in self.structures.items() if st.kind == "cairn"]
+        if len(cairns) > 45:
+            for sid in cairns[: len(cairns) - 45]:
+                del self.structures[sid]
+        if len(self.structures) > 400:
             recyclable = [sid for sid, st in self.structures.items() if st.kind == "crop_plot" or (st.tech_tier <= 1 and st.kind not in ("monolith", "cairn"))]
-            for sid in recyclable[: len(self.structures) - 32]:
+            for sid in recyclable[: len(self.structures) - 400]:
                 del self.structures[sid]
 
         expired_corpses = [cid for cid, c in self.corpses.items() if c.ttl_ticks <= 1]

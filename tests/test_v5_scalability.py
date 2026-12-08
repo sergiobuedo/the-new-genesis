@@ -116,3 +116,48 @@ def test_footpaths_and_focal_cap_exported_in_snapshot(tmp_path) -> None:
     assert fast_snap["fast"] is True
     assert len(fast_snap["agents"]) == len(obs.live.living_agents)
     assert any(a["gestation_pct"] == 25 for a in fast_snap["agents"])
+
+
+def test_cairns_do_not_evict_hearths_or_shelters() -> None:
+    from backend.world.physics import CosmosWorld
+
+    w = CosmosWorld(seed=5004)
+    for i in range(60):
+        w.structures[f"cairn_{i}"] = WorldStructure(
+            id=f"cairn_{i}",
+            kind="cairn",
+            sensory_name="burial cairn",
+            creator_id="SYL-001",
+            creator_lineage="Sylphid",
+            created_day=i,
+            x=float(i),
+            y=0.0,
+            tech_tier=1,
+        )
+    w.structures["hearth_1"] = WorldStructure(
+        id="hearth_1",
+        kind="hearth",
+        sensory_name="crackling stone-ring hearth",
+        creator_id="SYL-001",
+        creator_lineage="Sylphid",
+        created_day=61,
+        x=5.0,
+        y=5.0,
+        fuel=40.0,
+        tech_tier=1,
+    )
+    w.structures["shelter_1"] = WorldStructure(
+        id="shelter_1",
+        kind="shelter",
+        sensory_name="stone-timber shelter",
+        creator_id="SYL-001",
+        creator_lineage="Sylphid",
+        created_day=61,
+        x=6.0,
+        y=6.0,
+        tech_tier=1,
+    )
+    w.step_environment()
+    assert "hearth_1" in w.structures
+    assert "shelter_1" in w.structures
+    assert sum(1 for s in w.structures.values() if s.kind == "cairn") <= 45
