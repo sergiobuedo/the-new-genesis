@@ -133,6 +133,11 @@ async def get_state() -> JSONResponse:
     return JSONResponse(observatory.snapshot_for_ui())
 
 
+@app.get("/api/health-science")
+async def get_health_science() -> JSONResponse:
+    return JSONResponse(observatory.scientific_health_report())
+
+
 @app.get("/api/daily-summaries")
 async def get_daily_summaries() -> JSONResponse:
     return JSONResponse({"daily_logs": observatory.warehouse.recent_daily_summaries(limit=60)})

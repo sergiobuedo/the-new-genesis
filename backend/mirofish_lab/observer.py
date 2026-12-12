@@ -3522,3 +3522,58 @@ class MiroFishObservatory:
             ],
             "recent_fx": self.live.recent_fx[-6:],
         }
+
+    def scientific_health_report(self) -> Dict[str, Any]:
+        """v5.10 automated scientific-invariant watchdog (inspired by GDM AI Control defense-in-depth).
+        Detects silent instrument failures (stalled Ollama, dead-agent backlog, Null reset, pickle bloat).
+        """
+        living_live = self.live.living_agents
+        living_null = self.control.living_agents
+        non_default_thoughts = sum(
+            1
+            for a in living_live
+            if (a.inner_thought or "").strip() and not (a.inner_thought or "").startswith("Sunlight warms my body")
+        )
+        full_state_path = self.ledger_dir / self.FULL_STATE_FILE
+        state_mb = round(full_state_path.stat().st_size / (1024 * 1024), 2) if full_state_path.exists() else 0.0
+        bg_q = len(self._bg_tasks)
+        struct_kinds = dict(Counter(s.kind for s in self.live.world.structures.values()))
+
+        warnings: List[str] = []
+        if not self.cortex.available:
+            warnings.append("cortex_unavailable")
+        if bg_q > 2:
+            warnings.append(f"cortex_queue_backlog:{bg_q}")
+        if self.cortex.total_calls >= 20 and living_live and non_default_thoughts == 0:
+            warnings.append("zero_living_llm_thoughts")
+        if len(living_live) == 0:
+            warnings.append("live_focal_extinct")
+        if len(living_null) == 0:
+            warnings.append("null_focal_extinct")
+        if state_mb > 20.0:
+            warnings.append(f"full_state_bloat_mb:{state_mb}")
+        if len(self.live.agents) > 1500:
+            warnings.append(f"live_agent_dict_bloat:{len(self.live.agents)}")
+
+        return {
+            "ok": len(warnings) == 0,
+            "warnings": warnings,
+            "year": self.live.world.year,
+            "day": self.live.world.day,
+            "tick": self.live.world.tick_count,
+            "live_pop": len(living_live),
+            "null_pop": len(living_null),
+            "live_agent_objects_in_ram": len(self.live.agents),
+            "null_agent_objects_in_ram": len(self.control.agents),
+            "cortex_active": self.cortex.available,
+            "cortex_calls": self.cortex.total_calls,
+            "epistemic_scrubs": self.cortex.epistemic_scrubs,
+            "bg_tasks_queued": bg_q,
+            "living_llm_thoughts": non_default_thoughts,
+            "living_llm_thoughts_pct": round(non_default_thoughts * 100.0 / max(1, len(living_live)), 1),
+            "experiment_trials": self.live.experiment_trials,
+            "emergent_compounds": len(self.live.emergent_compounds),
+            "structures_by_kind": struct_kinds,
+            "full_state_mb": state_mb,
+            "ledger_head": self.last_hash[:16],
+        }

@@ -120,3 +120,21 @@ def test_cortex_queue_backpressure_and_dead_skip(tmp_path) -> None:
     assert called is False
     assert ag.pending_cortex is False
     obs.warehouse.close()
+
+
+def test_scientific_health_report_detects_invariants(tmp_path) -> None:
+    obs = MiroFishObservatory(ledger_dir=tmp_path, seed=5904, founders_per_lineage=2, enable_metapopulation=False)
+    obs.cortex.available = True
+    obs.cortex.total_calls = 25
+    # With >= 20 calls and zero living non-default thoughts, watchdog must flag it!
+    rep_bad = obs.scientific_health_report()
+    assert rep_bad["ok"] is False
+    assert "zero_living_llm_thoughts" in rep_bad["warnings"]
+
+    # Once a living agent has a real LLM thought, watchdog clears!
+    obs.live.living_agents[0].inner_thought = "I smell rain coming over the ridge."
+    rep_ok = obs.scientific_health_report()
+    assert rep_ok["ok"] is True
+    assert rep_ok["living_llm_thoughts"] == 1
+    assert rep_ok["warnings"] == []
+    obs.warehouse.close()
