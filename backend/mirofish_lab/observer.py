@@ -2536,6 +2536,9 @@ class MiroFishObservatory:
         self.control.step_tick()
 
         for agent, prompt in requests:
+            if len(self._bg_tasks) >= 2:
+                agent.pending_cortex = False
+                continue
             task = asyncio.create_task(self._run_cortex_for_agent(agent, prompt))
             self._bg_tasks.add(task)
             task.add_done_callback(self._bg_tasks.discard)
@@ -2617,6 +2620,8 @@ class MiroFishObservatory:
 
     async def _run_cortex_for_agent(self, agent: KobAgent, prompt: str) -> None:
         try:
+            if not agent.alive:
+                return
             res = await self.cortex.deliberate(agent, prompt, self.live.world.tick_count)
             if res and agent.alive:
                 agent.inner_thought = res["thought"]

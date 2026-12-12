@@ -98,3 +98,25 @@ def test_prune_dead_agents_and_persist_cortex_calls(tmp_path) -> None:
     obs2 = MiroFishObservatory(ledger_dir=tmp_path, seed=5902, founders_per_lineage=3, enable_metapopulation=False)
     assert obs2.cortex.total_calls == 42
     obs2.warehouse.close()
+
+
+def test_cortex_queue_backpressure_and_dead_skip(tmp_path) -> None:
+    import asyncio
+
+    obs = MiroFishObservatory(ledger_dir=tmp_path, seed=5903, founders_per_lineage=2, enable_metapopulation=False)
+    ag = obs.live.living_agents[0]
+    ag.alive = False
+    ag.pending_cortex = True
+
+    called = False
+
+    async def _fake_deliberate(*args, **kwargs):
+        nonlocal called
+        called = True
+        return {"thought": "x", "intent": "forage", "utterance": "ba", "referent": "food", "wonder": False}
+
+    obs.cortex.deliberate = _fake_deliberate  # type: ignore[method-assign]
+    asyncio.run(obs._run_cortex_for_agent(ag, "prompt"))
+    assert called is False
+    assert ag.pending_cortex is False
+    obs.warehouse.close()
