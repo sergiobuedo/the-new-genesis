@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you reference The New Genesis (Project Universe XXV), its v4.0-protocol codebase, or its open FAIR datasets in academic or derivative work, you must cite it as below."
+type: software
+title: "The New Genesis (Project Universe XXV): An Open Multi-Scale 1:1 Longitudinal Artificial Life & Computational Anthropology Observatory"
+version: "v4.0-protocol"
+doi: "10.5281/zenodo.24637313"
+date-released: 2026-11-28
+url: "https://agobac-ia.es"
+repository-code: "https://github.com/sergiobuedo/the-new-genesis"
+license: AGPL-3.0-only
+authors:
+  - family-names: "Buedo Martínez"
+    given-names: "Sergio"
+    honorific-prefix: "Dr."
+    orcid: "https://orcid.org/0000-0002-2964-1771"
+    website: "https://www.linkedin.com/in/sergio-buedo-mart%C3%ADnez/"
+keywords:
+  - artificial-life
+  - computational-anthropology
+  - complex-systems
+  - multi-agent-systems
+  - emergent-language
+  - evolutionary-sociology
+  - epistemic-isolation
+  - metapopulation
