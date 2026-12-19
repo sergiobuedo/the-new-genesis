@@ -4695,18 +4695,29 @@
 
       if (!hasInitialFramed && state.agents.length > 0 && camMode === 'topdown') {
         hasInitialFramed = true;
-        // Smart Village Framing: land directly on the busiest settlement (most structures + citizens), NOT a lone nomad!
+        // Smart Village Framing: prioritize living architecture (edifices, hearths, huts, granaries) over burial cairns!
+        const archWeight = (st) => {
+          const k = st?.kind || '';
+          if (k === 'edifice') return 35;
+          if (k === 'hearth') return (st.fuel > 0 ? 32 : 24);
+          if (k === 'shelter' || k === 'granary') return 22;
+          if (k === 'palisade' || k === 'crop_plot') return 16;
+          if (k === 'cairn') return 1;
+          return 18;
+        };
+        const allStructs = state.structures || [];
+        const livingStructs = allStructs.filter(s => s.kind !== 'cairn');
         let bestX = state.agents[0].x, bestZ = state.agents[0].y, bestScore = -1;
-        const candidates = (state.structures && state.structures.length > 0) ? state.structures : state.agents;
+        const candidates = livingStructs.length > 0 ? livingStructs : (allStructs.length > 0 ? allStructs : state.agents);
         for (const c of candidates) {
-          let score = 0;
+          let score = c.kind ? archWeight(c) : 0;
           for (const a of state.agents) {
             const d2 = (a.x - c.x) * (a.x - c.x) + (a.y - c.y) * (a.y - c.y);
             if (d2 < 625) score += 2;
           }
-          for (const st of (state.structures || [])) {
+          for (const st of allStructs) {
             const d2 = (st.x - c.x) * (st.x - c.x) + (st.y - c.y) * (st.y - c.y);
-            if (d2 < 625) score += 5;
+            if (d2 < 625) score += archWeight(st);
           }
           if (score > bestScore) { bestScore = score; bestX = c.x; bestZ = c.y; }
         }
@@ -4727,11 +4738,23 @@
         palisade: '🪵', cairn: '🪨', burrow_network: '🐜', edifice: '🏛️',
         comm_relay: '📡', land_vehicle: '🚙', air_craft: '🛸', orbital_satellite: '🛰️'
       };
-      const structsHtml = (state.structures || []).length > 0
-        ? `<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border);font-size:10px;color:var(--amber);font-weight:700">${currentLang === 'es' ? '🌾 CULTIVOS, VEHÍCULOS Y CREACIONES (Toca para ver)' : '🌾 GARDENS, VEHICLES & CREATIONS (Tap to inspect)'}</div>` +
-          state.structures.map(st =>
+      const structRank = {
+        orbital_satellite: 0, air_craft: 1, land_vehicle: 2, comm_relay: 3, edifice: 4,
+        hearth: 5, shelter: 6, granary: 7, palisade: 8, crop_plot: 9, watercraft: 10,
+        burrow_network: 11, cairn: 99
+      };
+      const sortedStructs = [...(state.structures || [])].sort((a, b) => {
+        const ra = structRank[a.kind] ?? 20;
+        const rb = structRank[b.kind] ?? 20;
+        if (ra !== rb) return ra - rb;
+        if (a.kind === 'hearth' && b.kind === 'hearth') return (b.fuel || 0) - (a.fuel || 0);
+        return String(b.id || '').localeCompare(String(a.id || ''));
+      });
+      const structsHtml = sortedStructs.length > 0
+        ? `<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border);font-size:10px;color:var(--amber);font-weight:700">${currentLang === 'es' ? '🛖 CABAÑAS, HOGARES, CULTIVOS Y CREACIONES (Toca para ver en 3D)' : '🛖 HUTS, HEARTHS, GARDENS & CREATIONS (Tap to inspect in 3D)'}</div>` +
+          sortedStructs.map(st =>
             `<div class="roster-row" data-sid="${st.id}">
-              <span>${structIcon[st.kind] || '⚙️'} <strong>${st.id}</strong> · ${st.kind === 'crop_plot' ? (currentLang === 'es' ? 'Huerto Cereal' : 'Cereal Garden') : (st.name || st.kind)}</span>
+              <span>${st.kind === 'hearth' ? (st.fuel > 0 ? '🔥' : '🪵') : (structIcon[st.kind] || '⚙️')} <strong>${st.id}</strong> · ${st.kind === 'crop_plot' ? (currentLang === 'es' ? 'Huerto Cereal' : 'Cereal Garden') : (st.kind === 'hearth' ? (st.fuel > 0 ? (currentLang === 'es' ? 'Hogar Encendido' : 'Lit Fire Hearth') : (currentLang === 'es' ? 'Hogar (Brasas)' : 'Hearth (Embers)')) : (st.name || st.kind))}</span>
               <span style="color:var(--muted)">${st.creator || st.lineage || ''}</span>
             </div>`
           ).join('')
