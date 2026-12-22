@@ -30,6 +30,8 @@ dst = sqlite3.connect("/opt/telemetry-sync/chronicles/universe_xxv.sqlite")
 src.backup(dst)
 dst.close(); src.close()
 PY
+gzip -9 -f chronicles/universe_xxv.sqlite
+rm -f chronicles/universe_xxv.sqlite
 cp "$SRC/latest_public_state.json" chronicles/latest_public_state.json
 cp "$SRC"/metapopulation_*_100k.npz chronicles/ 2>/dev/null || true
 cp "$SRC"/benchmark_*.json "$SRC"/benchmark_*.csv chronicles/ 2>/dev/null || true
