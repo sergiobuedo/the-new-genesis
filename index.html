@@ -4522,6 +4522,7 @@
         });
       }
 
+      const isWinter = (w.season || '').includes('Winter');
       if (w.season && w.season !== lastSeasonState) {
         lastSeasonState = w.season;
         buildContinuousTerrain(w.season);
