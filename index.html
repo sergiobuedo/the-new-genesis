@@ -1771,10 +1771,53 @@
       );
       globeGroup.userData.cloudsSphere = cloudsSphere;
       const atmoMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(25.6, 64, 48),
-        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.18, side: THREE.BackSide })
+        new THREE.SphereGeometry(26.15, 64, 48),
+        new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: THREE.BackSide,
+          blending: THREE.AdditiveBlending,
+          uniforms: {
+            uGlowColor: { value: new THREE.Color(0x38bdf8) },
+            uRimColor: { value: new THREE.Color(0xbae6fd) }
+          },
+          vertexShader: `
+            varying vec3 vNormalW;
+            varying vec3 vViewDir;
+            void main() {
+              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+              vNormalW = normalize(normalMatrix * normal);
+              vViewDir = normalize(-mvPos.xyz);
+              gl_Position = projectionMatrix * mvPos;
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 uGlowColor;
+            uniform vec3 uRimColor;
+            varying vec3 vNormalW;
+            varying vec3 vViewDir;
+            void main() {
+              float ndv = clamp(dot(vNormalW, -vViewDir), 0.0, 1.0);
+              float rim = pow(ndv, 2.35);
+              vec3 col = mix(uGlowColor, uRimColor, clamp(ndv * 1.4, 0.0, 1.0));
+              gl_FragColor = vec4(col, rim * 0.62);
+            }
+          `
+        })
       );
       globeGroup.add(planetMesh, cloudsSphere, atmoMesh);
+
+      // Live 1:1 Civilization Settlement Lights on the 3D Super-Earth (mapped directly from real state.structures!)
+      const MAX_GLOBE_CIV = 450;
+      const civDotGeo = new THREE.SphereGeometry(0.24, 8, 8);
+      const civDotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.94 });
+      const globeCivInstanced = new THREE.InstancedMesh(civDotGeo, civDotMat, MAX_GLOBE_CIV);
+      globeCivInstanced.count = 0;
+      globeCivInstanced.frustumCulled = false;
+      globeGroup.add(globeCivInstanced);
+      globeGroup.userData.civInstanced = globeCivInstanced;
+      globeGroup.userData.civDummy = new THREE.Object3D();
+      globeGroup.userData.civColor = new THREE.Color();
 
       // Starfield backdrop for Globe Mode
       const starGeo = new THREE.BufferGeometry();
@@ -2142,7 +2185,11 @@
       crowdInstanced.count = 0;
     }
 
-    function buildContinuousTerrain(isWinter = false) {
+    function buildContinuousTerrain(seasonArg = false) {
+      const sText = typeof seasonArg === 'string' ? seasonArg : (seasonArg ? 'Winter' : 'Summer');
+      const isWinter = sText.includes('Winter');
+      const isAutumn = sText.includes('Autumn');
+      const isSpring = sText.includes('Spring');
       if (terrainMesh) { terrainMesh.geometry.dispose(); surfaceWorld.remove(terrainMesh); }
       const geo = new THREE.PlaneGeometry(620, 620, 128, 128);
       geo.rotateX(-Math.PI / 2);
@@ -2158,19 +2205,25 @@
         pos.setX(i, vx); pos.setY(i, h); pos.setZ(i, vz);
 
         const moist = Math.sin(vx * 0.04 - s) + Math.cos(vz * 0.045 + s);
-        const micro = Math.sin(vx * 0.22) * Math.cos(vz * 0.22) * 0.06;
+        const micro = Math.sin(vx * 0.22) * Math.cos(vz * 0.22) * 0.065;
         const isBoreal = vz < -55 && vx >= 20;
         const isSavanna = vz > 60;
-        if (h < 0.02) c.setHex(0xb45309);
-        else if (h < 0.26) c.setHex(0xe7d3a3); // Natural warm river sandbank
-        else if (h > 6.6 || (isBoreal && h > 3.2) || (isWinter && h > 2.8)) c.setHex(0xf1f5f9);
-        else if (h > 2.5) c.setHex(0x64748b); // Weathered alpine granite
-        else if (isBoreal) c.setHex(0x115e59);
-        else if (isSavanna && moist < 0.35) c.setHex(0x84a942);
-        else if (moist > 0.48) c.setHex(isWinter ? 0x365314 : 0x166534);
-        else c.setHex(isWinter ? 0x65a30d : 0x3f8f47);
+        if (h < 0.02) c.setHex(0x92400e);
+        else if (h < 0.28) c.setHex(isWinter ? 0xd6d3d1 : 0xe7d3a3);
+        else if (h > 6.2 || (isBoreal && h > 2.9) || (isWinter && (h > 1.45 || (isBoreal && h > 0.45)))) c.setHex(0xf1f5f9);
+        else if (h > 2.45) c.setHex(isWinter ? 0x94a3b8 : 0x64748b);
+        else if (isBoreal) c.setHex(isWinter ? 0x334155 : 0x115e59);
+        else if (isSavanna && moist < 0.35) c.setHex(isAutumn ? 0xb47b22 : (isWinter ? 0x78716c : 0x84a942));
+        else if (moist > 0.48) c.setHex(isWinter ? 0x475569 : (isAutumn ? 0x4d7c0f : (isSpring ? 0x15803d : 0x166534)));
+        else c.setHex(isWinter ? 0x64748b : (isAutumn ? 0x84a92c : (isSpring ? 0x22c55e : 0x3f8f47)));
         c.offsetHSL(0, 0, micro);
         colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+      }
+      if (typeof leafMat !== 'undefined') {
+        leafMat.color.setHex(isWinter ? 0x475569 : (isAutumn ? 0xb45309 : (isSpring ? 0x15803d : 0x166534)));
+      }
+      if (typeof bushMat !== 'undefined') {
+        bushMat.color.setHex(isWinter ? 0x64748b : (isAutumn ? 0xa16207 : (isSpring ? 0x16a34a : 0x15803d)));
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       geo.computeVertexNormals();
@@ -3161,51 +3214,77 @@
       }
     }
 
+    const sharedSmokeGeo = new THREE.DodecahedronGeometry(0.19, 1);
+    function attachSmokePlume(parentGrp, count = 4, baseY = 0.65, maxRise = 3.2, baseHex = 0xe2e8f0) {
+      const puffs = [];
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: baseHex, transparent: true, opacity: 0.28, depthWrite: false });
+        const puff = new THREE.Mesh(sharedSmokeGeo, mat);
+        puff.position.set(0, baseY + (i / count) * maxRise, 0);
+        puff.userData = { phase: i / count, baseY, maxRise };
+        parentGrp.add(puff);
+        puffs.push(puff);
+      }
+      parentGrp.userData.smokePuffs = puffs;
+    }
+
     function createStructureMesh(st) {
       const g = new THREE.Group();
-      g.scale.setScalar(0.58);
-      const halo = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.90, 28), new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide }));
+      g.scale.setScalar(st.kind === 'cairn' ? 0.62 : 0.82);
+      const halo = new THREE.Mesh(new THREE.RingGeometry(0.82, 0.98, 28), new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide }));
       halo.rotation.x = Math.PI / 2; halo.position.y = 0.05; halo.visible = false;
       g.add(halo);
       const tag = document.createElement('div');
       tag.className = 'floating-tag';
       tag.style.display = 'none';
       labelsLayer.appendChild(tag);
-      g.userData = { id: st.id, entityType: 'structure', data: st, halo, tag, stalks: [] };
+      g.userData = { id: st.id, entityType: 'structure', data: st, halo, tag, stalks: [], smokePuffs: [] };
 
-      // 1. Dedicated Lush 3D Cultivated Cereal Garden (replaces ugly flat brown squares!)
+      // 1. Dedicated Lush 3D Cultivated Cereal Garden (furrowed dark soil rows + 16 swaying golden grain stalks!)
       if (st.kind === 'crop_plot') {
         const soilBed = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.62, 0.68, 0.07, 10),
-          new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.92 })
+          new THREE.BoxGeometry(1.42, 0.08, 1.42),
+          new THREE.MeshStandardMaterial({ color: 0x3f2a14, bumpMap: terrainBumpTex, bumpScale: 0.14, roughness: 0.95 })
         );
-        soilBed.position.y = 0.035;
+        soilBed.position.y = 0.04; soilBed.receiveShadow = true;
         g.add(soilBed);
-        const railMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.88 });
-        for (let a = 0; a < 4; a++) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.24, 6), railMat);
-          const ang = a * (Math.PI / 2) + Math.PI / 4;
-          post.position.set(Math.cos(ang) * 0.58, 0.12, Math.sin(ang) * 0.58);
+        const furrowMat = new THREE.MeshStandardMaterial({ color: 0x291a0c, roughness: 0.96 });
+        for (const fz of [-0.46, -0.15, 0.15, 0.46]) {
+          const ridge = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.045, 0.12), furrowMat);
+          ridge.position.set(0, 0.09, fz);
+          g.add(ridge);
+        }
+        const railMat = new THREE.MeshStandardMaterial({ map: timberAlbedoTex, color: 0x78350f, roughness: 0.88 });
+        for (const [px, pz] of [[-0.68, -0.68], [0.68, -0.68], [-0.68, 0.68], [0.68, 0.68]]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.045, 0.34, 6), railMat);
+          post.position.set(px, 0.17, pz); post.castShadow = true;
           g.add(post);
         }
-        const stemMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.7 });
-        const earMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.22, roughness: 0.5 });
-        const coords = [
-          [-0.28, -0.24], [0, -0.26], [0.28, -0.22],
-          [-0.26, 0.02], [0.02, 0.0], [0.26, 0.04],
-          [-0.22, 0.26], [0.04, 0.28], [0.24, 0.24]
-        ];
-        for (const [cx, cz] of coords) {
-          const stalkGrp = new THREE.Group();
-          const h = 0.44 + ((Math.abs(cx * 13 + cz * 7) % 1) * 0.16);
-          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, h, 5), stemMat);
-          stem.position.y = h * 0.5;
-          const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.12, 4, 6), earMat);
-          ear.position.y = h + 0.04;
-          stalkGrp.add(stem, ear);
-          stalkGrp.position.set(cx, 0.05, cz);
-          g.add(stalkGrp);
-          g.userData.stalks.push(stalkGrp);
+        for (const rz of [-0.68, 0.68]) {
+          const railX = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.032, 0.032), railMat);
+          railX.position.set(0, 0.25, rz); g.add(railX);
+          const railZ = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.032, 1.36), railMat);
+          railZ.position.set(rz, 0.25, 0); g.add(railZ);
+        }
+        const stemMat = new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.68 });
+        const earMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.28, roughness: 0.48 });
+        for (let rx = -0.45; rx <= 0.46; rx += 0.30) {
+          for (let rz = -0.45; rz <= 0.46; rz += 0.30) {
+            const stalkGrp = new THREE.Group();
+            const jitX = Math.sin(rx * 19.1 + rz * 7.3) * 0.05;
+            const jitZ = Math.cos(rx * 11.7 - rz * 17.9) * 0.05;
+            const h = 0.48 + ((Math.abs(rx * 13 + rz * 7) % 1) * 0.20);
+            const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.028, h, 5), stemMat);
+            stem.position.y = h * 0.5;
+            const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.14, 4, 6), earMat);
+            ear.position.y = h + 0.05;
+            ear.rotation.z = 0.12;
+            stalkGrp.add(stem, ear);
+            stalkGrp.position.set(rx + jitX, 0.09, rz + jitZ);
+            stalkGrp.userData.swaySeed = rx * 5.1 + rz * 8.3 + st.x * 0.3;
+            g.add(stalkGrp);
+            g.userData.stalks.push(stalkGrp);
+          }
         }
         g.position.set(st.x, terrainHeight(st.x, st.y), st.y);
         surfaceWorld.add(g);
@@ -3220,23 +3299,49 @@
       g.userData.pauseUntil = 0;
       g.userData.baseAlt = initAlt;
 
-      // 2. Open-Ended Procedural 3D Blueprint Engine (watercraft & novel AI-invented apparatuses!)
+      // 2. Open-Ended Procedural 3D Blueprint Engine (watercraft & novel Tier 3-4 AI-invented apparatuses!)
       if (st.blueprint_3d && st.blueprint_3d.length > 0) {
+        if (st.kind === 'open_creation') {
+          const plinthOC = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.78, 0.88, 0.14, 16),
+            new THREE.MeshStandardMaterial({ map: masonryAlbedoTex, color: 0x94a3b8, bumpMap: stoneBumpTex, bumpScale: 0.12, roughness: 0.85 })
+          );
+          plinthOC.position.y = 0.07; plinthOC.receiveShadow = true;
+          g.add(plinthOC);
+          const auraOC = new THREE.Mesh(
+            new THREE.RingGeometry(0.86, 0.96, 28),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+          );
+          auraOC.rotation.x = Math.PI / 2; auraOC.position.y = 0.08;
+          g.add(auraOC);
+          g.userData.auraRing = auraOC;
+        }
         for (const part of st.blueprint_3d) {
           let geo;
           const sx = part.sx || 0.4, sy = part.sy || 0.4, sz = part.sz || 0.4;
-          if (part.shape === 'cylinder') geo = new THREE.CylinderGeometry(sx * 0.5, sz * 0.5, sy, 12);
-          else if (part.shape === 'cone') geo = new THREE.ConeGeometry(sx * 0.5, sy, 10);
-          else if (part.shape === 'torus') geo = new THREE.TorusGeometry(sx, sy, 8, 16);
-          else if (part.shape === 'sphere') geo = new THREE.SphereGeometry(sx * 0.5, 12, 10);
+          if (part.shape === 'cylinder') geo = new THREE.CylinderGeometry(sx * 0.5, sz * 0.5, sy, 14);
+          else if (part.shape === 'cone') geo = new THREE.ConeGeometry(sx * 0.5, sy, 12);
+          else if (part.shape === 'torus') geo = new THREE.TorusGeometry(sx, sy, 10, 20);
+          else if (part.shape === 'sphere') geo = new THREE.SphereGeometry(sx * 0.5, 14, 12);
           else geo = new THREE.BoxGeometry(sx, sy, sz);
+          const hexStr = String(part.color || '#38bdf8').toLowerCase();
+          const isWood = hexStr.includes('92400e') || hexStr.includes('78350f') || hexStr.includes('854d0e');
+          const isMetallic = hexStr.includes('fde047') || hexStr.includes('facc15') || hexStr.includes('10b981') || hexStr.includes('f59e0b');
           const m = new THREE.Mesh(
             geo,
-            new THREE.MeshStandardMaterial({ color: part.color || '#38bdf8', roughness: 0.65, metalness: 0.25 })
+            new THREE.MeshStandardMaterial({
+              map: isWood ? timberAlbedoTex : masonryAlbedoTex,
+              color: part.color || '#38bdf8',
+              bumpMap: isWood ? barkBumpTex : stoneBumpTex,
+              bumpScale: 0.09,
+              roughness: isMetallic ? 0.36 : 0.72,
+              metalness: isMetallic ? 0.58 : 0.14
+            })
           );
           if (part.shape === 'torus') m.rotation.x = Math.PI / 2;
-          m.position.set(part.px || 0, part.py || 0, part.pz || 0);
-          m.castShadow = true;
+          const yOff = st.kind === 'open_creation' ? 0.12 : 0.0;
+          m.position.set(part.px || 0, (part.py || 0) + yOff, part.pz || 0);
+          m.castShadow = true; m.receiveShadow = true;
           g.add(m);
         }
         g.position.set(st.x, initY, st.y);
@@ -3353,15 +3458,19 @@
           lg.rotation.z = Math.PI * 0.42; lg.rotation.y = (l / 4) * Math.PI;
           lg.position.y = 0.14; g.add(lg);
         }
+        const emberMat = new THREE.MeshStandardMaterial({ color: 0xea580c, emissive: 0xdc2626, emissiveIntensity: 1.5, roughness: 0.85 });
+        const emberBed = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.08, 10), emberMat);
+        emberBed.position.y = 0.07; g.add(emberBed);
         const flame = new THREE.Group();
-        const outerF = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.78, 10), new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 2.0, transparent: true, opacity: 0.88 }));
-        outerF.position.y = 0.44;
-        const innerF = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.48, 8), new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 2.8 }));
-        innerF.position.y = 0.34;
+        const outerF = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.84, 10), new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 2.2, transparent: true, opacity: 0.88 }));
+        outerF.position.y = 0.46;
+        const innerF = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.52, 8), new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 2.9 }));
+        innerF.position.y = 0.36;
         flame.add(outerF, innerF);
-        const light = new THREE.PointLight(0xf97316, 4.8, 13.0); light.position.y = 1.15;
+        const light = new THREE.PointLight(0xf97316, 4.8, 14.5); light.position.y = 1.15;
         g.add(flame, light);
-        g.userData.flame = flame; g.userData.light = light;
+        attachSmokePlume(g, 4, 0.72, 3.6, 0xcbd5e1);
+        g.userData.flame = flame; g.userData.light = light; g.userData.emberMat = emberMat;
       } else if (st.kind === 'shelter') {
         // v27.0 Procedural Architecture Dwelling: Stacked Stone Masonry, Weathered Oak Framing, Chimney, Shuttered Window, Yard Props & Cutaway Thatch Roof!
         let hSeed = 0;
@@ -3457,6 +3566,7 @@
         const roofCap = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.28, 0.18, 10), timberMatS);
         roofCap.position.y = 1.06 + roofPitch + 0.04; roofGrp.add(roofCap);
         g.add(roofGrp);
+        attachSmokePlume(g, 3, 1.18 + roofPitch, 2.8, 0xe2e8f0);
         g.rotation.y = (sRnd(4) - 0.5) * 1.4; // Unique natural orientation per cabin
         g.userData.cutawayRoof = roofGrp;
         g.userData.cutawayMat = thatchMatS;
@@ -3519,7 +3629,7 @@
     let camMode = params.get('closeup') === '1' ? 'closeup' : 'topdown';
     let timelineFilter = 'all';
     let activeDisc = 'psychology';
-    let lastWinterState = false;
+    let lastSeasonState = '';
     let viewSpeed = 20;
 
     document.querySelectorAll('.speed-group button').forEach(btn => {
@@ -4412,10 +4522,9 @@
         });
       }
 
-      const isWinter = w.season.includes('Winter');
-      if (isWinter !== lastWinterState) {
-        lastWinterState = isWinter;
-        buildContinuousTerrain(isWinter);
+      if (w.season && w.season !== lastSeasonState) {
+        lastSeasonState = w.season;
+        buildContinuousTerrain(w.season);
       }
       if (!globeGroup.visible) {
         const lIllum = w.lunar_illum !== undefined ? w.lunar_illum : 0.5;
@@ -4644,11 +4753,39 @@
         }
         if (st.kind === 'hearth' && sm.userData.flame) {
           const on = st.fuel > 0;
-          sm.userData.flame.visible = on; sm.userData.light.intensity = on ? 4.2 : 0.0;
+          sm.userData.flame.visible = on;
+          sm.userData.light.intensity = on ? 4.4 : 1.15;
+          if (sm.userData.emberMat) sm.userData.emberMat.emissiveIntensity = on ? 2.6 : 1.15;
         }
         if (sm.userData.windowMat) {
           sm.userData.windowMat.emissiveIntensity = state.world.is_night ? 1.95 : 0.35;
         }
+      }
+      if (globeGroup.userData.civInstanced) {
+        const civInst = globeGroup.userData.civInstanced;
+        const civD = globeGroup.userData.civDummy;
+        const civC = globeGroup.userData.civColor;
+        let ci = 0;
+        for (const st of state.structures) {
+          if (st.kind === 'cairn' || ci >= 450) continue;
+          const lat = Math.max(-1.32, Math.min(1.32, -(st.y / 280.0) * 1.32));
+          const lon = (st.x / 280.0) * Math.PI;
+          const rG = 24.22;
+          civD.position.set(rG * Math.cos(lat) * Math.sin(lon), rG * Math.sin(lat), rG * Math.cos(lat) * Math.cos(lon));
+          const sc = st.kind === 'open_creation' ? 1.45 : (st.kind === 'hearth' || st.kind === 'shelter' ? 1.2 : 0.88);
+          civD.scale.setScalar(sc);
+          civD.updateMatrix();
+          civInst.setMatrixAt(ci, civD.matrix);
+          if (st.kind === 'open_creation') civC.setHex(0x38bdf8);
+          else if (st.kind === 'hearth') civC.setHex(0xf97316);
+          else if (st.kind === 'shelter' || st.kind === 'granary' || st.kind === 'edifice') civC.setHex(0xfbbf24);
+          else civC.setHex(0x4ade80);
+          civInst.setColorAt(ci, civC);
+          ci++;
+        }
+        civInst.count = ci;
+        civInst.instanceMatrix.needsUpdate = true;
+        if (civInst.instanceColor) civInst.instanceColor.needsUpdate = true;
       }
       for (const [sid, sm] of structMeshes.entries()) {
         if (!sIds.has(sid)) { surfaceWorld.remove(sm); disposeObject3D(sm); structMeshes.delete(sid); }
@@ -4970,13 +5107,34 @@
         p.mesh.material.opacity = Math.max(0, 1.0 - p.life / p.maxLife);
       }
 
-      // Live Campfire Flame Flicker + Rising Sparks on Every Lit Hearth!
+      // Live Campfire Flame Flicker, Rising Hearth/Hut Smoke Plumes, Wind-Swaying Crops & Tier 3-4 Invention Rings!
       for (const sm of structMeshes.values()) {
         if (sm.userData.flame && sm.userData.flame.visible) {
           const flk = 0.85 + Math.sin(t * 14.0 + sm.position.x) * 0.22;
           sm.userData.flame.scale.set(1.0, flk, 1.0);
           if (sm.userData.light) sm.userData.light.intensity = 3.8 + flk * 1.2;
           if (Math.random() < 0.04) spawnActionFX('fire', sm.position.x, sm.position.z, 1);
+        }
+        if (sm.userData.smokePuffs && sm.userData.smokePuffs.length > 0) {
+          for (const pf of sm.userData.smokePuffs) {
+            const cyc = (pf.userData.phase + t * 0.22) % 1.0;
+            pf.position.y = pf.userData.baseY + cyc * pf.userData.maxRise;
+            pf.position.x = Math.sin(t * 1.3 + cyc * 4.5 + sm.position.x * 0.2) * (0.28 * cyc);
+            pf.position.z = Math.cos(t * 1.1 + cyc * 3.8 + sm.position.z * 0.2) * (0.22 * cyc);
+            pf.scale.setScalar(0.65 + cyc * 1.55);
+            pf.material.opacity = Math.sin(cyc * Math.PI) * 0.30;
+          }
+        }
+        if (sm.userData.stalks && sm.userData.stalks.length > 0) {
+          const baseWind = Math.sin(t * 2.3 + sm.position.x * 0.12 + sm.position.z * 0.08) * 0.14;
+          for (const sk of sm.userData.stalks) {
+            sk.rotation.z = baseWind + Math.sin(t * 3.4 + (sk.userData.swaySeed || 0)) * 0.05;
+            sk.rotation.x = Math.cos(t * 1.9 + (sk.userData.swaySeed || 0)) * 0.05;
+          }
+        }
+        if (sm.userData.auraRing) {
+          sm.userData.auraRing.rotation.z = t * 0.8;
+          sm.userData.auraRing.material.opacity = 0.38 + Math.sin(t * 2.6) * 0.20;
         }
       }
 
